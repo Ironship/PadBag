@@ -1,0 +1,20 @@
+## Interface: 11509, 16001, 20506, 30405, 38002, 40402, 50500, 50504, 120105, 120107, 120200
+## Title: PadBag
+## Notes: Gamepad-first unified bag replacement with secure item use, category filters, instant search, smart sort & restack, junk seller, alt inventory cache, and full mouse support. Type /pbag to open.
+## Author: Ironship
+## Version: 0.1.0
+## Category: Inventory
+## SavedVariables: PadBagDB
+## IconTexture: Interface\Icons\INV_Misc_Bag_08
+## AddonCompartmentFunc: PadBag_OnAddonCompartmentClick
+## X-Website: https://github.com/Ironship/PadBag
+## X-License: GPL-3.0
+
+Fonts.lua
+Locale.lua
+Compat.lua
+Core.lua
+Engine.lua
+Gamepad.lua
+Panel.lua
+Settings.lua

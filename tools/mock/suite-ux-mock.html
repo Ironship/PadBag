@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PadSuite Unified UX Blueprint — PadBag, PadBank &amp; PadMail</title>
+<style>
+  :root {
+    --wow-frame-bg: #17120d;
+    --wow-frame-bd: #8a6c39;
+    --wow-gold: #ffd24d;
+    --wow-gold-soft: #e2be68;
+    --wow-parchment-top: #d6b681;
+    --wow-parchment-bot: #c39e66;
+    --wow-ink: #3d240a;
+    --wow-row: #2a1f14;
+    --wow-row-bd: #6b522e;
+    --wow-hot: #4d2c11;
+    --wow-hot-bd: #e89a28;
+    --wow-dark: #120d09;
+    --wow-dark-bd: #5a462b;
+    --wow-green: #5ceb6b;
+    --wow-blue: #60b8ff;
+    --wow-purple: #c57dff;
+    --wow-amber: #ffad2e;
+    --wow-red: #ff5a54;
+    --wow-cream: #f5ebd6;
+    --wow-muted: #aba08a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    font-family: var(--font-sans, system-ui, -apple-system, Segoe UI, sans-serif);
+    color: var(--foreground, #f5ebd6);
+    background: transparent;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .wrap { width: 100%; max-width: 728px; margin: 0 auto; }
+
+  /* Scene switcher */
+  .nav {
+    display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 10px;
+    padding: 5px; border-radius: var(--radius, 8px);
+    background: var(--card, rgba(24, 20, 16, 0.72));
+    border: 1px solid var(--border, rgba(160, 130, 80, 0.25));
+  }
+  .nav button {
+    flex: 1 1 auto; min-width: 90px;
+    background: transparent; border: 1px solid transparent;
+    color: var(--muted-foreground, #b8ad99);
+    padding: 5px 8px; border-radius: 6px; cursor: pointer;
+    font-size: 11px; font-weight: 600; transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+  .nav button:hover { color: var(--foreground, #fff); background: rgba(255,210,77,0.08); }
+  .nav button.active {
+    background: rgba(255, 210, 77, 0.16);
+    border-color: rgba(255, 210, 77, 0.55);
+    color: var(--wow-gold);
+  }
+
+  .scene { display: none; }
+  .scene.active { display: block; }
+
+  .stage {
+    position: relative;
+    display: flex; justify-content: center; align-items: flex-start;
+    padding: 6px 0 4px 44px;
+    min-height: 492px;
+  }
+  .stage.dual-stage { padding: 6px 0 4px 28px; gap: 36px; }
+
+  /* Fixed-geometry WoW Window */
+  .win-col { position: relative; display: flex; flex-direction: column; align-items: stretch; }
+  .wow-win {
+    position: relative;
+    width: 616px; height: 432px; /* FIXED SIZE across all tabs & filters! */
+    background: linear-gradient(180deg, #211912 0%, #16110c 100%);
+    border: 2px solid var(--wow-frame-bd);
+    border-radius: 7px;
+    box-shadow: 0 0 0 1px #080604, 0 10px 26px rgba(0,0,0,0.62);
+    display: flex; flex-direction: column;
+    transition: box-shadow 0.15s ease;
+  }
+  .wow-win.focused {
+    box-shadow: 0 0 0 2px rgba(248, 206, 74, 0.92), 0 0 14px rgba(248, 206, 74, 0.28), 0 10px 26px rgba(0,0,0,0.62);
+  }
+  .wow-win.compact { width: 316px; height: 374px; }
+
+  /* Circular portrait medallion */
+  .portrait {
+    position: absolute; top: -8px; left: -8px; z-index: 5;
+    width: 46px; height: 46px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #4b3822, #18110b);
+    border: 3px solid #9c793e;
+    box-shadow: inset 0 0 6px rgba(0,0,0,0.85), 0 2px 6px rgba(0,0,0,0.75);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px;
+  }
+  .wow-win.compact .portrait { width: 38px; height: 38px; font-size: 16px; }
+
+  /* Left Side Tabs (Baganator-style, interactive!) */
+  .side-tabs {
+    position: absolute; top: 64px; left: -38px; z-index: 4;
+    display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+    width: 40px;
+  }
+  .wow-win.compact .side-tabs { top: 52px; left: -30px; width: 32px; gap: 4px; }
+  .bumper {
+    align-self: center;
+    font-size: 9px; font-weight: 800; letter-spacing: 0.3px;
+    padding: 1px 5px; border-radius: 4px;
+    background: #1d1814; border: 1px solid #6b583a; color: #e8dcc4;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.7);
+  }
+  .stab {
+    position: relative;
+    width: 34px; height: 34px;
+    border-radius: 6px 0 0 6px;
+    background: #1b1611;
+    border: 1px solid #6b532e; border-right: none;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; font-size: 16px; color: #c9b99b; opacity: 0.85;
+    transition: all 0.14s ease;
+  }
+  .wow-win.compact .stab { width: 28px; height: 28px; font-size: 13px; }
+  .stab:hover { opacity: 1; border-color: #d9b04a; background: #2b2013; }
+  .stab.active {
+    width: 40px; height: 36px; opacity: 1;
+    background: linear-gradient(90deg, #4f3514 0%, #31210e 100%);
+    border-color: var(--wow-gold); color: #fff;
+    box-shadow: -3px 0 10px rgba(255, 210, 77, 0.25);
+  }
+  .wow-win.compact .stab.active { width: 32px; height: 30px; }
+  .stab.active::before {
+    content: ""; position: absolute; left: 2px; top: 4px; bottom: 4px; width: 3px;
+    border-radius: 2px; background: var(--wow-gold);
+  }
+  .stab .badge-dir {
+    position: absolute; bottom: 1px; right: 2px;
+    font-size: 9px; font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000;
+  }
+  .stab .tip {
+    position: absolute; right: 44px; top: 50%; transform: translateY(-50%);
+    background: #110d09; border: 1px solid var(--wow-gold-soft); color: var(--wow-gold);
+    padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 600;
+    white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity 0.12s;
+  }
+  .stab:hover .tip { opacity: 1; }
+
+  /* Title & Summary Bar */
+  .titlebar {
+    height: 24px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #322414, #1e160d);
+    border-bottom: 1px solid #594426; border-radius: 5px 5px 0 0;
+    color: var(--wow-gold); font-weight: 700; font-size: 11px; letter-spacing: 0.2px;
+    position: relative;
+  }
+  .size-pill {
+    position: absolute; right: 8px; top: 4px;
+    font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 3px;
+    background: rgba(92, 235, 107, 0.14); border: 1px solid rgba(92, 235, 107, 0.45);
+    color: var(--wow-green);
+  }
+  .sumbar {
+    margin: 5px 8px 5px 44px; height: 24px;
+    background: var(--wow-dark); border: 1px solid var(--wow-dark-bd); border-radius: 3px;
+    padding: 0 8px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; color: var(--wow-cream);
+  }
+  .wow-win.compact .sumbar { margin-left: 36px; font-size: 10px; }
+  .dot-live { color: var(--wow-green); margin-right: 4px; }
+  .g-val { color: var(--wow-gold); font-weight: 700; }
+  .s-val { color: #d0d4dc; font-weight: 600; }
+  .c-val { color: #d98c5f; font-weight: 600; }
+
+  /* Body (fills exact remaining height between sumbar and tray!) */
+  .body {
+    flex: 1; margin: 0 8px 5px 8px;
+    display: flex; gap: 8px; min-height: 0;
+  }
+  .parchment {
+    flex: 1; display: flex; flex-direction: column; min-height: 0;
+    background: linear-gradient(180deg, var(--wow-parchment-top) 0%, var(--wow-parchment-bot) 100%);
+    border: 1px solid #4d381e; border-radius: 3px; padding: 7px;
+    color: var(--wow-ink); overflow: hidden;
+  }
+  .parchment.right-col { flex: 0 0 236px; }
+  .wow-win.compact .parchment { padding: 5px; }
+
+  /* Single-row Icon Toolbar */
+  .toolbar {
+    display: flex; align-items: center; gap: 3px; margin-bottom: 6px;
+  }
+  .search {
+    flex: 1; height: 22px; background: #140f0a; border: 1px solid #6b522e; border-radius: 3px;
+    display: flex; align-items: center; padding: 0 6px; gap: 4px;
+    color: var(--wow-muted); font-size: 10px;
+  }
+  .rs-badge {
+    font-size: 9px; font-weight: 800; padding: 1px 4px; border-radius: 3px;
+    background: #231c15; border: 1px solid #6b5638; color: #ddd2bc;
+  }
+  .tbtn {
+    position: relative;
+    height: 22px; min-width: 24px; padding: 0 5px;
+    background: var(--wow-row); border: 1px solid var(--wow-row-bd); border-radius: 3px;
+    color: var(--wow-cream); font-size: 11px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer; transition: all 0.12s;
+  }
+  .tbtn:hover { border-color: var(--wow-gold); background: #433018; }
+  .tbtn.active { background: var(--wow-hot); border-color: var(--wow-hot-bd); color: var(--wow-gold); }
+  .tbtn.active::after {
+    content: ""; position: absolute; left: 2px; right: 2px; bottom: 1px; height: 2px;
+    background: var(--wow-gold); border-radius: 1px;
+  }
+  .tbtn.withdraw { background: #172e20; border-color: #4eb862; color: #8ff59d; }
+  .tbtn.withdraw:hover { background: #1f422b; border-color: #79ff8b; }
+  .tbtn.deposit { background: #3b2410; border-color: #d68e28; color: var(--wow-gold); }
+  .tsep { width: 1px; height: 16px; background: rgba(61,36,10,0.35); margin: 0 2px; }
+
+  /* Slots Grid */
+  .grid-area { flex: 1; display: flex; flex-direction: column; gap: 5px; overflow: hidden; }
+  .grp-hdr {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 10px; font-weight: 800; color: var(--wow-ink);
+    border-bottom: 1px solid rgba(61, 36, 10, 0.35); padding-bottom: 1px;
+  }
+  .slots { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+  .wow-win.compact .slots { grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .slots.sub9 { grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .slot {
+    position: relative; aspect-ratio: 1; border-radius: 3px;
+    background: #17120c; border: 2px solid #755d37;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; cursor: pointer;
+  }
+  .wow-win.compact .slot { font-size: 14px; }
+  .slot.empty { background: rgba(24, 17, 10, 0.45); border-color: rgba(82, 62, 34, 0.55); }
+  .slot.q2 { border-color: #3fe649; }
+  .slot.q3 { border-color: #369dff; }
+  .slot.q4 { border-color: #b75cff; }
+  .slot.q0 { border-color: #7d7d7d; opacity: 0.88; }
+  .slot.pad-focus {
+    box-shadow: 0 0 0 2px var(--wow-gold), inset 0 0 0 1px rgba(255,214,77,0.45);
+    border-radius: 5px;
+  }
+  .slot .cnt {
+    position: absolute; bottom: 0; right: 2px;
+    font-size: 9px; font-weight: 800; color: #fff; text-shadow: 0 1px 2px #000;
+  }
+  .slot .qmark {
+    position: absolute; top: 0; right: 2px;
+    font-size: 9px; font-weight: 900; color: var(--wow-gold); text-shadow: 0 1px 2px #000;
+  }
+
+  /* Compact Footer: Inspector + Mini Bags */
+  .footer { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 5px; }
+  .inspector {
+    flex: 1; height: 42px; background: #19130c; border: 1px solid #6b522e; border-radius: 3px;
+    padding: 4px 7px; display: flex; align-items: center; gap: 7px; color: var(--wow-cream);
+  }
+  .insp-ico {
+    width: 30px; height: 30px; border-radius: 3px; background: #100c07;
+    border: 2px solid #3fe649; display: flex; align-items: center; justify-content: center; font-size: 16px;
+  }
+  .insp-txt { flex: 1; min-width: 0; }
+  .insp-name { font-size: 11px; font-weight: 700; color: var(--wow-green); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .insp-meta { font-size: 9.5px; color: var(--wow-muted); }
+  .insp-right { text-align: right; font-size: 10px; }
+  .mini-bags { display: flex; gap: 3px; }
+  .mbag {
+    width: 28px; height: 42px; background: var(--wow-row); border: 1px solid var(--wow-row-bd); border-radius: 3px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--wow-cream); font-size: 13px;
+  }
+  .mbag span { font-size: 9px; font-weight: 700; color: var(--wow-gold-soft); }
+
+  /* Dual Pane Sections, Rows, Profession Grid */
+  .sec-hdr {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 5px;
+    font-size: 9.5px; font-weight: 800; letter-spacing: 0.4px; color: var(--wow-ink); text-transform: uppercase;
+  }
+  .sec-hdr::after { content: ""; flex: 1; height: 1px; background: rgba(61,36,10,0.38); }
+  .srow {
+    background: var(--wow-row); border: 1px solid var(--wow-row-bd); border-radius: 3px;
+    padding: 5px 8px; margin-bottom: 4px; color: var(--wow-cream);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 10.5px;
+  }
+  .srow.hot { background: var(--wow-hot); border-color: var(--wow-hot-bd); }
+  .srow .sub { font-size: 9.5px; color: var(--wow-muted); }
+  .chk {
+    width: 15px; height: 15px; border-radius: 2px; background: #120d08; border: 1px solid #967742;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 900; color: var(--wow-green);
+  }
+  .qcat-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 7px; }
+  .qcat-btn {
+    height: 28px; border-radius: 3px; background: #3b2410; border: 1px solid #b57b2a;
+    color: var(--wow-gold); font-size: 11px; font-weight: 700;
+    display: flex; align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+  }
+  .qcat-btn.withdraw { background: #163021; border-color: #48b861; color: #90f7a0; }
+  .prof-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; }
+  .ptile {
+    position: relative; height: 40px; border-radius: 3px;
+    background: var(--wow-row); border: 1px solid var(--wow-row-bd);
+    display: flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer;
+  }
+  .ptile.has { border-color: #c28e34; background: #362512; }
+  .ptile.has.withdraw { border-color: #4eb862; background: #162e1e; }
+  .ptile .pcnt {
+    position: absolute; bottom: 2px; right: 4px;
+    font-size: 10px; font-weight: 800; color: var(--wow-green);
+  }
+  .banner {
+    background: #1c140c; border: 1px solid #6e5530; border-radius: 3px;
+    padding: 5px 7px; color: var(--wow-cream); font-size: 10px; margin-bottom: 6px;
+  }
+  .banner b { color: var(--wow-gold); }
+  .btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: auto; }
+  .wow-btn {
+    height: 24px; border-radius: 3px;
+    background: linear-gradient(180deg, #6b1d17, #47110d);
+    border: 1px solid #ad7a3e; color: var(--wow-gold);
+    font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 4px;
+    cursor: pointer;
+  }
+  .wow-btn.green { background: linear-gradient(180deg, #1d572a, #12381a); border-color: #54bf68; color: #b8ffc4; }
+
+  /* Bottom Status Tray */
+  .tray {
+    height: 26px; margin: 0 8px 6px 8px;
+    background: var(--wow-dark); border: 1px solid var(--wow-dark-bd); border-radius: 3px;
+    padding: 0 6px; display: flex; align-items: center; justify-content: space-between;
+    font-size: 10.5px; color: var(--wow-muted);
+  }
+  .tray-btns { display: flex; gap: 4px; }
+  .tray-ico {
+    width: 26px; height: 19px; border-radius: 3px;
+    background: linear-gradient(180deg, #5e1a14, #3d0f0b);
+    border: 1px solid #966d37; color: var(--wow-gold);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+
+  /* Flush Prompt Bar (-6px!) */
+  .prompt {
+    margin-top: 6px; height: 30px;
+    background: rgba(14, 11, 9, 0.94);
+    border: 1px solid #755c37; border-radius: 6px;
+    display: flex; align-items: center; justify-content: center; gap: 11px;
+    font-size: 10.5px; color: var(--wow-cream);
+  }
+  .glyph {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
+    background: #2b231b; border: 1px solid #8a7350; color: var(--wow-gold);
+    font-size: 9.5px; font-weight: 800; margin-right: 3px;
+  }
+
+  /* Audit Grid */
+  .audit-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    padding: 4px 0;
+  }
+  .acard {
+    padding: 10px 12px; border-radius: var(--radius, 8px);
+    background: var(--card, rgba(24, 20, 16, 0.85));
+    border: 1px solid var(--border, rgba(160, 130, 80, 0.3));
+  }
+  .acard h4 { font-size: 11.5px; color: var(--wow-gold); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+  .acard p { font-size: 10.5px; color: var(--muted-foreground, #ccc2ae); }
+  .tag-ok {
+    font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 4px;
+    background: rgba(92, 235, 107, 0.16); color: var(--wow-green); border: 1px solid rgba(92, 235, 107, 0.4);
+  }
+  .subview { display: none; flex: 1; min-height: 0; }
+  .subview.active { display: flex; gap: 8px; flex: 1; min-height: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="nav" role="tablist">
+    <button class="active" data-scene="bag">1. PadBag (Fixed)</button>
+    <button data-scene="bank">2. PadBank (+Withdraw)</button>
+    <button data-scene="mail">3. PadMail</button>
+    <button data-scene="dual">4. Side-by-Side</button>
+    <button data-scene="audit">5. Fixes Audit</button>
+  </div>
+
+  <!-- SCENE 1: PadBag with interactive tabs proving ZERO height/width jump -->
+  <div class="scene active" id="scene-bag">
+    <div class="stage">
+      <div class="win-col">
+        <div class="wow-win focused">
+          <div class="portrait">🎒</div>
+          <div class="side-tabs" data-group="bag">
+            <span class="bumper">LB</span>
+            <button class="stab active" data-tab="bag-bags">🎒<span class="tip">Bags</span></button>
+            <button class="stab" data-tab="bag-alts">👥<span class="tip">Alts &amp; Currencies</span></button>
+            <button class="stab" data-tab="bag-set">⚙️<span class="tip">Settings</span></button>
+            <span class="bumper">RB</span>
+          </div>
+          <div class="titlebar">
+            <span id="bag-title">PadBag — Inventory</span>
+            <span class="size-pill">LOCKED 616×432 · 0 JUMP</span>
+          </div>
+          <div class="sumbar">
+            <span>🎒 36/44 (<b style="color:var(--wow-green)">8</b>) &nbsp;&nbsp; ⚔️ <span style="color:var(--wow-green)">Combat Ready</span></span>
+            <span><span class="g-val">1g</span> <span class="s-val">5s</span> <span class="c-val">84c</span></span>
+          </div>
+          <div class="body">
+            <!-- Bags Tab -->
+            <div class="subview active" id="bag-bags">
+              <div class="parchment">
+                <div class="toolbar">
+                  <div class="search">🔍 Search...</div>
+                  <span class="rs-badge">RS</span>
+                  <button class="tbtn active" title="All">🎒</button>
+                  <button class="tbtn" title="Gear">🛡️</button>
+                  <button class="tbtn" title="Consumables">🧪</button>
+                  <button class="tbtn" title="Trade Goods">🌿</button>
+                  <button class="tbtn" title="Quest">📜</button>
+                  <button class="tbtn" title="Junk">🪙</button>
+                  <span class="tsep"></span>
+                  <button class="tbtn active" title="Group by Category">📋</button>
+                  <button class="tbtn" title="Sort">🔷</button>
+                  <button class="tbtn" title="Sell Junk">🪙</button>
+                  <button class="tbtn" title="Combine Stacks">📦</button>
+                </div>
+                <div class="grid-area">
+                  <div class="grp-hdr">📜 Quest (4) — 0 holes, permanent per-(bag,slot) buttons</div>
+                  <div class="slots">
+                    <div class="slot"><span class="qmark">!</span>📜</div>
+                    <div class="slot"><span class="qmark">!</span>🎒</div>
+                    <div class="slot"><span class="qmark">!</span>🧾</div>
+                    <div class="slot"><span class="qmark">!</span>✉️</div>
+                  </div>
+                  <div class="grp-hdr">🌿 Trade (12 shown)</div>
+                  <div class="slots">
+                    <div class="slot q3">💎</div>
+                    <div class="slot q2">🔥<span class="cnt">2</span></div>
+                    <div class="slot">🧶<span class="cnt">3</span></div>
+                    <div class="slot">🕷️<span class="cnt">3</span></div>
+                    <div class="slot">🥩</div>
+                    <div class="slot">🧵<span class="cnt">20</span></div>
+                    <div class="slot">🧵<span class="cnt">20</span></div>
+                    <div class="slot">🧪<span class="cnt">6</span></div>
+                    <div class="slot">📜</div>
+                    <div class="slot">🪶</div>
+                    <div class="slot">🥚<span class="cnt">2</span></div>
+                    <div class="slot pad-focus">🧪<span class="cnt">8</span></div>
+                  </div>
+                  <div class="grp-hdr">💠 Other (2) &nbsp;·&nbsp; 🎒 Empty (8)</div>
+                  <div class="slots">
+                    <div class="slot">🌀</div>
+                    <div class="slot">🔑</div>
+                    <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+                    <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+                  </div>
+                </div>
+                <div class="footer">
+                  <div class="inspector">
+                    <div class="insp-ico">🧪</div>
+                    <div class="insp-txt">
+                      <div class="insp-name">Spider Ichor</div>
+                      <div class="insp-meta">Cooking · Stack 8</div>
+                    </div>
+                    <div class="insp-right">
+                      <div><span class="s-val">1s</span> <span class="c-val">28c</span></div>
+                      <div style="color:var(--wow-muted);font-size:9px">Linen Bag · #5</div>
+                    </div>
+                  </div>
+                  <div class="mini-bags">
+                    <div class="mbag">🎒<span>1</span></div>
+                    <div class="mbag">👜<span>0</span></div>
+                    <div class="mbag">👜<span>0</span></div>
+                    <div class="mbag">👜<span>3</span></div>
+                    <div class="mbag">👜<span>4</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Alts Tab (EXACT SAME WINDOW SIZE!) -->
+            <div class="subview" id="bag-alts">
+              <div class="parchment">
+                <div class="sec-hdr">Realm Characters</div>
+                <div class="srow hot"><div><b>Elines</b> <span style="color:var(--wow-green)">(Current)</span><div class="sub">Bags: 36 / 44 (8 free)</div></div><div style="text-align:right"><span class="g-val">1g 5s</span><div class="sub">36 items</div></div></div>
+                <div class="srow"><div><b>Terenor</b><div class="sub">Bags: 51 / 68 (17 free)</div></div><div style="text-align:right"><span class="g-val">48g 12s</span><div class="sub">51 items</div></div></div>
+                <div class="srow"><div><b>Kaelira</b><div class="sub">Bags: 22 / 56 (34 free)</div></div><div style="text-align:right"><span class="g-val">12g 90s</span><div class="sub">22 items</div></div></div>
+              </div>
+              <div class="parchment right-col">
+                <div class="sec-hdr">Currencies</div>
+                <div class="srow"><span>🏅 Honor Points</span><b style="color:var(--wow-gold)">1,450</b></div>
+                <div class="srow"><span>🪙 Badge of Justice</span><b style="color:var(--wow-gold)">28</b></div>
+              </div>
+            </div>
+            <!-- Settings Tab (EXACT SAME WINDOW SIZE!) -->
+            <div class="subview" id="bag-set">
+              <div class="parchment">
+                <div class="sec-hdr">Bags &amp; Behavior</div>
+                <div class="srow hot"><span>Replace Blizzard default bags</span><span class="chk">✓</span></div>
+                <div class="srow"><span>Group by category (All)</span><span class="chk">✓</span></div>
+                <div class="srow"><span>Show empty slots</span><span class="chk">✓</span></div>
+                <div class="srow"><span>Sort mode</span><b style="color:var(--wow-gold)">◀ Category ▶</b></div>
+              </div>
+              <div class="parchment right-col">
+                <div class="sec-hdr">Interface &amp; Scale</div>
+                <div class="srow"><span>Panel scale</span><b style="color:var(--wow-gold)">◀ 100% ▶</b></div>
+                <div class="srow"><span>Bag columns</span><b style="color:var(--wow-gold)">◀ 12 ▶</b></div>
+                <div class="srow"><span>Slot size</span><b style="color:var(--wow-gold)">◀ 38 px ▶</b></div>
+                <div class="srow"><span>Language</span><b style="color:var(--wow-gold)">◀ Polski ▶</b></div>
+              </div>
+            </div>
+          </div>
+          <div class="tray">
+            <span>Ready · Right-click uses potions even in combat</span>
+            <div class="tray-btns"><span class="tray-ico">📦</span><span class="tray-ico">⚙️</span></div>
+          </div>
+        </div>
+        <div class="prompt">
+          <span><span class="glyph">A</span>Move</span>
+          <span><span class="glyph">X</span>Use/Equip</span>
+          <span><span class="glyph">Y</span>Menu</span>
+          <span><span class="glyph">LT/RT</span>Window</span>
+          <span><span class="glyph">B</span>Close</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENE 2: PadBank with 5 symmetric tabs (Vault | Deposit | Withdraw | Alts | Settings) -->
+  <div class="scene" id="scene-bank">
+    <div class="stage">
+      <div class="win-col">
+        <div class="wow-win focused">
+          <div class="portrait">📦</div>
+          <div class="side-tabs" data-group="bank">
+            <span class="bumper">LB</span>
+            <button class="stab active" data-tab="bank-vault">📦<span class="tip">Vault</span></button>
+            <button class="stab" data-tab="bank-dep">🎒<span class="badge-dir" style="color:var(--wow-gold)">→</span><span class="tip">Deposit (Bags → Bank)</span></button>
+            <button class="stab" data-tab="bank-with">💼<span class="badge-dir" style="color:var(--wow-green)">←</span><span class="tip">Withdraw (Bank → Bags)</span></button>
+            <button class="stab" data-tab="bank-alts">👥<span class="tip">Alts &amp; Search</span></button>
+            <button class="stab" data-tab="bank-set">⚙️<span class="tip">Settings</span></button>
+            <span class="bumper">RB</span>
+          </div>
+          <div class="titlebar">
+            <span id="bank-title">PadBank — Vault</span>
+            <span class="size-pill">LOCKED 616×432 · 5 TABS</span>
+          </div>
+          <div class="sumbar">
+            <span><span class="dot-live">●</span>📦 42/84 (<b style="color:var(--wow-green)">42</b>)</span>
+            <span>🎒 8 &nbsp;|&nbsp; <span class="g-val">1g</span> <span class="s-val">5s</span></span>
+          </div>
+          <div class="body">
+            <!-- Vault Tab with Quick Withdraw Category button on toolbar! -->
+            <div class="subview active" id="bank-vault">
+              <div class="parchment">
+                <div class="toolbar">
+                  <div class="search">🔍 Search bank...</div>
+                  <span class="rs-badge">RS</span>
+                  <button class="tbtn" title="All">📦</button>
+                  <button class="tbtn" title="Gear">🛡️</button>
+                  <button class="tbtn" title="Use">🧪</button>
+                  <button class="tbtn active" title="Trade">🌿</button>
+                  <button class="tbtn" title="Quest">📜</button>
+                  <span class="tsep"></span>
+                  <button class="tbtn deposit" title="Deposit Matching (1-click reliable)">📥 6</button>
+                  <button class="tbtn deposit" title="Deposit Reagents (1-click reliable)">🌿 14</button>
+                  <button class="tbtn withdraw" title="NEW: Quick Withdraw Active Category (Trade)">📤 12</button>
+                  <button class="tbtn" title="Sort Bank">🔷</button>
+                  <button class="tbtn" title="Group">📋</button>
+                </div>
+                <div class="grid-area">
+                  <div class="grp-hdr">🌿 Trade Goods in Vault (12) — Click 📤 12 to withdraw all Trade to Bags!</div>
+                  <div class="slots">
+                    <div class="slot q3 pad-focus">💎<span class="cnt">4</span></div>
+                    <div class="slot q2">🌿<span class="cnt">20</span></div>
+                    <div class="slot q2">⚗️<span class="cnt">10</span></div>
+                    <div class="slot">🪨<span class="cnt">20</span></div>
+                    <div class="slot">🧵<span class="cnt">20</span></div>
+                    <div class="slot">🧵<span class="cnt">18</span></div>
+                    <div class="slot">🧶<span class="cnt">15</span></div>
+                    <div class="slot">🪶<span class="cnt">9</span></div>
+                    <div class="slot">🧪<span class="cnt">12</span></div>
+                    <div class="slot">🥩<span class="cnt">20</span></div>
+                    <div class="slot">🕸️<span class="cnt">11</span></div>
+                    <div class="slot">🦴<span class="cnt">7</span></div>
+                  </div>
+                </div>
+                <div class="footer">
+                  <div class="inspector">
+                    <div class="insp-ico" style="border-color:var(--wow-blue)">💎</div>
+                    <div class="insp-txt">
+                      <div class="insp-name" style="color:var(--wow-blue)">Aquamarine</div>
+                      <div class="insp-meta">Trade Goods · Stack 4</div>
+                    </div>
+                    <div class="insp-right">
+                      <div style="color:var(--wow-gold)">Bags: 1 | Bank: 4</div>
+                      <div style="color:var(--wow-muted);font-size:9px">Bank · #1</div>
+                    </div>
+                  </div>
+                  <div class="mini-bags">
+                    <div class="mbag">📦<span>8</span></div>
+                    <div class="mbag">👜<span>12</span></div>
+                    <div class="mbag">👜<span>22</span></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Deposit Tab (Bags -> Bank) -->
+            <div class="subview" id="bank-dep">
+              <div class="parchment">
+                <div class="sec-hdr">Your Bags — Click / [A] Deposits</div>
+                <div class="slots sub9">
+                  <div class="slot q2">🌿<span class="cnt">8</span></div>
+                  <div class="slot">🧵<span class="cnt">20</span></div>
+                  <div class="slot">🧶<span class="cnt">6</span></div>
+                  <div class="slot">🥩<span class="cnt">4</span></div>
+                  <div class="slot q2">🛡️</div>
+                  <div class="slot">🧪<span class="cnt">5</span></div>
+                  <div class="slot">🕸️<span class="cnt">3</span></div>
+                  <div class="slot">🥚<span class="cnt">2</span></div>
+                </div>
+              </div>
+              <div class="parchment right-col">
+                <div class="sec-hdr">Quick Deposit (1-Click!)</div>
+                <div class="qcat-row">
+                  <button class="qcat-btn">🌿 14</button>
+                  <button class="qcat-btn">🛡️ 2</button>
+                  <button class="qcat-btn">🧪 5</button>
+                  <button class="qcat-btn">🔒 1</button>
+                </div>
+                <div class="sec-hdr">Deposit by Profession</div>
+                <div class="prof-grid">
+                  <div class="ptile has">⚗️<span class="pcnt">6</span></div>
+                  <div class="ptile">⚒️</div>
+                  <div class="ptile has">✨<span class="pcnt">2</span></div>
+                  <div class="ptile">🥾</div>
+                  <div class="ptile has">🧵<span class="pcnt">5</span></div>
+                  <div class="ptile has">🍖<span class="pcnt">3</span></div>
+                  <div class="ptile">⚙️</div>
+                  <div class="ptile">💎</div>
+                  <div class="ptile">📜</div>
+                </div>
+                <div class="banner"><b>Alchemy</b> — 6 in bags · Single-click lock-safe batch!</div>
+                <div class="btn-pair">
+                  <button class="wow-btn">📥 Match (6)</button>
+                  <button class="wow-btn">🌿 Reag (14)</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- NEW Withdraw Tab (Bank -> Bags, 100% Symmetric with Deposit!) -->
+            <div class="subview" id="bank-with">
+              <div class="parchment">
+                <div class="sec-hdr">Your Vault — Click / [A] Withdraws</div>
+                <div class="slots sub9">
+                  <div class="slot q3">💎<span class="cnt">4</span></div>
+                  <div class="slot q2">🌿<span class="cnt">20</span></div>
+                  <div class="slot q2">⚗️<span class="cnt">10</span></div>
+                  <div class="slot">🪨<span class="cnt">20</span></div>
+                  <div class="slot">🧵<span class="cnt">20</span></div>
+                  <div class="slot q2">🛡️</div>
+                  <div class="slot">🧪<span class="cnt">12</span></div>
+                  <div class="slot">📜<span class="cnt">1</span></div>
+                </div>
+              </div>
+              <div class="parchment right-col">
+                <div class="sec-hdr">Quick Withdraw by Category</div>
+                <div class="qcat-row">
+                  <button class="qcat-btn withdraw">🌿 12</button>
+                  <button class="qcat-btn withdraw">🛡️ 4</button>
+                  <button class="qcat-btn withdraw">🧪 8</button>
+                  <button class="qcat-btn withdraw">📜 2</button>
+                </div>
+                <div class="sec-hdr">Withdraw by Profession</div>
+                <div class="prof-grid">
+                  <div class="ptile has withdraw">⚗️<span class="pcnt">9</span></div>
+                  <div class="ptile has withdraw">⚒️<span class="pcnt">4</span></div>
+                  <div class="ptile">✨</div>
+                  <div class="ptile has withdraw">🥾<span class="pcnt">3</span></div>
+                  <div class="ptile has withdraw">🧵<span class="pcnt">6</span></div>
+                  <div class="ptile has withdraw">🍖<span class="pcnt">5</span></div>
+                  <div class="ptile">⚙️</div>
+                  <div class="ptile has withdraw">💎<span class="pcnt">4</span></div>
+                  <div class="ptile">📜</div>
+                </div>
+                <div class="banner"><b>Alchemy</b> — 9 in bank · Respects Keep-Free reserve!</div>
+                <div class="btn-pair">
+                  <button class="wow-btn green">📤 Reagents (12)</button>
+                  <button class="wow-btn green">📤 Consum (8)</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="subview" id="bank-alts">
+              <div class="parchment"><div class="sec-hdr">Cached Realm Banks</div><div class="srow hot"><span><b>Elines</b> (Current)</span><b style="color:var(--wow-gold)">42 / 84</b></div></div>
+              <div class="parchment right-col"><div class="sec-hdr">Global Search</div><div class="search" style="margin-bottom:6px">🔍 Find across all banks...</div><div class="srow"><span>💎 Aquamarine (Elines)</span><b>×4</b></div></div>
+            </div>
+            <div class="subview" id="bank-set">
+              <div class="parchment"><div class="sec-hdr">Bank &amp; Transfers</div><div class="srow hot"><span>Replace Blizzard bank</span><span class="chk">✓</span></div><div class="srow"><span>Keep free bag slots</span><b style="color:var(--wow-gold)">◀ 2 ▶</b></div></div>
+              <div class="parchment right-col"><div class="sec-hdr">Interface &amp; Scale</div><div class="srow"><span>Panel scale</span><b style="color:var(--wow-gold)">◀ 100% ▶</b></div><div class="srow"><span>Vault columns</span><b style="color:var(--wow-gold)">◀ 14 ▶</b></div></div>
+            </div>
+          </div>
+          <div class="tray">
+            <span>Single-click lock-safe transfer engine · Deposit &amp; Withdraw symmetric</span>
+            <div class="tray-btns"><span class="tray-ico">🎒</span><span class="tray-ico">⚙️</span></div>
+          </div>
+        </div>
+        <div class="prompt">
+          <span><span class="glyph">A</span>Move</span>
+          <span><span class="glyph">X</span>Withdraw</span>
+          <span><span class="glyph">Y</span>Menu</span>
+          <span><span class="glyph">LT/RT</span>Bags</span>
+          <span><span class="glyph">B</span>Close</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENE 3: PadMail -->
+  <div class="scene" id="scene-mail">
+    <div class="stage">
+      <div class="win-col">
+        <div class="wow-win focused">
+          <div class="portrait">✉️</div>
+          <div class="side-tabs" data-group="mail">
+            <span class="bumper">LB</span>
+            <button class="stab active" data-tab="mail-in">📥<span class="tip">Inbox</span></button>
+            <button class="stab" data-tab="mail-send">📤<span class="tip">Send Mail</span></button>
+            <button class="stab" data-tab="mail-set">⚙️<span class="tip">Settings</span></button>
+            <span class="bumper">RB</span>
+          </div>
+          <div class="titlebar">
+            <span id="mail-title">PadMail — Inbox</span>
+            <span class="size-pill">LOCKED 680×474 · MATCHED</span>
+          </div>
+          <div class="sumbar">
+            <span>✉️ 4/4 &nbsp;&nbsp; 🪙 <span class="g-val">18g</span> <span class="s-val">40s</span> &nbsp;&nbsp; ⏱️ <b style="color:var(--wow-amber)">1</b></span>
+            <span style="color:var(--wow-green)">🎒 8</span>
+          </div>
+          <div class="body">
+            <div class="subview active" id="mail-in">
+              <div class="parchment">
+                <div class="sec-hdr">Incoming Mail</div>
+                <div class="srow hot"><div><b>Auction House</b><div class="sub">Sale: Linen Cloth (20)</div></div><div style="text-align:right"><span style="color:var(--wow-green)">29d</span><div class="g-val">1g 20s</div></div></div>
+                <div class="srow"><div><b>Terenor</b><div class="sub">Herbs for Alchemy</div></div><div style="text-align:right"><span style="color:var(--wow-amber)">⏱️ 2d</span><div>🎒 6</div></div></div>
+              </div>
+              <div class="parchment right-col">
+                <div class="sec-hdr">Quick Collect</div>
+                <div class="srow hot"><span>📥 Open All Safe</span><b style="color:var(--wow-gold)">4</b></div>
+                <div class="srow"><span>🪙 Gold Only</span><b style="color:var(--wow-gold)">18g</b></div>
+                <div class="srow"><span>🏛️ Auction Mail</span><b>2</b></div>
+                <div class="srow"><span>⏱️ Expiring Soon</span><b style="color:var(--wow-amber)">1</b></div>
+              </div>
+            </div>
+            <div class="subview" id="mail-send">
+              <div class="parchment"><div class="sec-hdr">Compose &amp; Attachments (12)</div><div class="search" style="margin-bottom:6px">To: Terenor</div><div class="slots sub9"><div class="slot">🌿<span class="cnt">20</span></div><div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div></div></div>
+              <div class="parchment right-col"><div class="sec-hdr">Quick Attach</div><div class="qcat-row"><button class="qcat-btn">🌿</button><button class="qcat-btn">🛡️</button><button class="qcat-btn">🧪</button><button class="qcat-btn">💎</button></div><div class="sec-hdr">Profession Route</div><div class="prof-grid"><div class="ptile has">⚗️<span class="pcnt">6</span></div><div class="ptile">⚒️</div><div class="ptile">✨</div></div></div>
+            </div>
+            <div class="subview" id="mail-set">
+              <div class="parchment"><div class="sec-hdr">Mailbox Settings</div><div class="srow hot"><span>Replace Blizzard Mail</span><span class="chk">✓</span></div><div class="srow"><span>COD protection</span><span class="chk">✓</span></div></div>
+              <div class="parchment right-col"><div class="sec-hdr">Interface</div><div class="srow"><span>Panel scale</span><b style="color:var(--wow-gold)">◀ 100% ▶</b></div></div>
+            </div>
+          </div>
+          <div class="tray">
+            <span>Consistent Left Side Tabs · Auto-docks beside PadBag</span>
+            <div class="tray-btns"><span class="tray-ico">🎒</span><span class="tray-ico">⚙️</span></div>
+          </div>
+        </div>
+        <div class="prompt">
+          <span><span class="glyph">A</span>Open</span>
+          <span><span class="glyph">X</span>Collect All</span>
+          <span><span class="glyph">Y</span>Gold</span>
+          <span><span class="glyph">LT/RT</span>Bags</span>
+          <span><span class="glyph">B</span>Close</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENE 4: Side-by-Side Docking -->
+  <div class="scene" id="scene-dual">
+    <div class="stage dual-stage">
+      <div class="win-col">
+        <div class="wow-win compact focused">
+          <div class="portrait">📦</div>
+          <div class="side-tabs">
+            <button class="stab active">📦</button>
+            <button class="stab">🎒</button>
+            <button class="stab">💼</button>
+            <button class="stab">👥</button>
+            <button class="stab">⚙️</button>
+          </div>
+          <div class="titlebar">PadBank — Vault (RIGHT -8)</div>
+          <div class="sumbar"><span>● 📦 42/84</span><span class="g-val">1g 5s</span></div>
+          <div class="body"><div class="parchment">
+            <div class="toolbar"><div class="search">🔍 Bank...</div><button class="tbtn active">🌿</button><button class="tbtn deposit">📥</button><button class="tbtn withdraw">📤</button></div>
+            <div class="slots"><div class="slot q3">💎</div><div class="slot q2">🌿</div><div class="slot">🧵</div><div class="slot">🪨</div><div class="slot">🧪</div><div class="slot">🥩</div><div class="slot empty"></div></div>
+          </div></div>
+          <div class="tray"><span>Focused · LT/RT → Bags</span></div>
+        </div>
+        <div class="prompt" style="font-size:9.5px;gap:6px"><span><span class="glyph">A</span>Move</span><span><span class="glyph">X</span>Withdraw</span><span><span class="glyph">LT/RT</span>Bags</span></div>
+      </div>
+      <div class="win-col">
+        <div class="wow-win compact">
+          <div class="portrait">🎒</div>
+          <div class="side-tabs">
+            <button class="stab active">🎒</button>
+            <button class="stab">👥</button>
+            <button class="stab">⚙️</button>
+          </div>
+          <div class="titlebar">PadBag — Inventory (LEFT +46)</div>
+          <div class="sumbar"><span>🎒 36/44 (8)</span><span class="g-val">1g 5s</span></div>
+          <div class="body"><div class="parchment">
+            <div class="toolbar"><div class="search">🔍 Bags...</div><button class="tbtn active">🎒</button><button class="tbtn">🧪</button><button class="tbtn">🌿</button></div>
+            <div class="slots"><div class="slot">📜</div><div class="slot">🎒</div><div class="slot q2">🔥</div><div class="slot">🧵</div><div class="slot">🧪</div><div class="slot empty"></div><div class="slot empty"></div></div>
+          </div></div>
+          <div class="tray"><span>14px gutter clears Left Tabs</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENE 5: Full Audit & Fix Summary -->
+  <div class="scene" id="scene-audit">
+    <div class="audit-grid">
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 1</span> Zero Holes in PadBag Grid</h4>
+        <p>Replaced dynamic <code>SetParent()</code> + fixed <code>skin:SetFrameLevel()</code> with permanent per-(bag,slot) <code>ContainerFrameItemButtonTemplate</code> buttons. Zero reparenting, zero holes after sort/combine/group, 100% combat-safe potion use.</p>
+      </div>
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 2</span> 1-Click Reliable Quick Deposit</h4>
+        <p>Batch transfer engine now waits for server slot locks (<code>anyLockedInContainers</code>) and verifies source slot change (<code>pendingMove</code>) before moving next stack — partial stack merges finish automatically in one click.</p>
+      </div>
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 3</span> Quick Withdraw by Category &amp; Tab</h4>
+        <p>Added <b>Withdraw</b> tab (5th symmetric tab in PadBank: Vault · Deposit · Withdraw · Alts · Settings) + 1-click <b>Withdraw Active Category</b> icon button (<code>📤</code>) directly on Vault toolbar.</p>
+      </div>
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 4</span> Zero-Jump Fixed Window Size</h4>
+        <p>PadBag &amp; PadBank compute ONE stable width × height from full inventory capacity (min <code>620×474</code> / <code>660×474</code>). Switching tabs or filtering categories NEVER jumps height or shape.</p>
+      </div>
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 5</span> Suite-Wide Left Side Tabs Parity</h4>
+        <p>All 3 addons share identical protruding Left Side Tabs (<code>42×38</code> active + gold bar, <code>36×36</code> inactive), <code>-6px</code> flush Prompt Bar, <code>-44px</code> left clamp, and matching dual-pane inner scaling.</p>
+      </div>
+      <div class="acard">
+        <h4><span class="tag-ok">FIX 6</span> Side-by-Side Alignment &amp; Combat</h4>
+        <p>PadBank/PadMail dock <code>RIGHT -8</code>, PadBag docks <code>LEFT +46</code> (clean 14px gutter for side tabs). Only active focused panel shows its Prompt Bar; PadBag opens &amp; uses potions in combat.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll('.nav button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.nav button').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.scene').forEach(s => s.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('scene-' + btn.dataset.scene).classList.add('active');
+    });
+  });
+  const titles = {
+    'bag-bags': 'PadBag — Inventory', 'bag-alts': 'PadBag — Alts & Currencies', 'bag-set': 'PadBag — Settings',
+    'bank-vault': 'PadBank — Vault', 'bank-dep': 'PadBank — Deposit (Bags → Bank)', 'bank-with': 'PadBank — Withdraw (Bank → Bags)',
+    'bank-alts': 'PadBank — Alts & Global Search', 'bank-set': 'PadBank — Settings',
+    'mail-in': 'PadMail — Inbox', 'mail-send': 'PadMail — Send Mail', 'mail-set': 'PadMail — Settings'
+  };
+  document.querySelectorAll('.side-tabs[data-group]').forEach(grp => {
+    const g = grp.dataset.group;
+    grp.querySelectorAll('.stab[data-tab]').forEach(tab => {
+      tab.addEventListener('click', () => {
+        grp.querySelectorAll('.stab').forEach(t => t.classList.remove('active'));
+        tab.classList.add('active');
+        const id = tab.dataset.tab;
+        grp.closest('.wow-win').querySelectorAll('.subview').forEach(sv => sv.classList.toggle('active', sv.id === id));
+        const ttl = document.getElementById(g + '-title');
+        if (ttl && titles[id]) ttl.textContent = titles[id];
+      });
+    });
+  });
+</script>
+</body>
+</html>

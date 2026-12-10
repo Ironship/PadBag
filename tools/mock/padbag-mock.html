@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>PadBag &amp; PadBank v0.2 Layout Mock — Hero Grid &amp; Quiet Actions</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+    color: #f4ead5;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    align-items: center;
+    padding: 4px 0 10px;
+  }
+  .block {
+    width: 100%;
+    max-width: 708px;
+  }
+  .caption {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--muted-foreground, #c9b587);
+    margin-bottom: 12px;
+  }
+  /* Native WoW ButtonFrameTemplate window */
+  .wow-win {
+    width: 100%;
+    background: linear-gradient(180deg, #1b1612 0%, #120e0b 100%);
+    border: 2px solid #5c4932;
+    border-radius: 6px;
+    box-shadow: 0 6px 22px rgba(0,0,0,0.65), inset 0 0 0 1px #2b2117;
+    position: relative;
+    padding-bottom: 8px;
+  }
+  .wow-win.pad-glow {
+    box-shadow: 0 0 0 2px rgba(242, 199, 71, 0.85), 0 6px 22px rgba(0,0,0,0.65);
+  }
+  .portrait {
+    position: absolute;
+    top: -10px;
+    left: -8px;
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #e8d5a8, #785b35 70%, #2b1d0f);
+    border: 3px solid #7d623b;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    z-index: 4;
+  }
+  .titlebar {
+    height: 24px;
+    background: linear-gradient(180deg, #2d2318, #19130d);
+    border-bottom: 1px solid #4a3a26;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #ffd966;
+    text-shadow: 1px 1px 1px #000;
+    border-radius: 4px 4px 0 0;
+  }
+  .strip {
+    height: 26px;
+    margin: 5px 10px 0 46px;
+    background: rgba(16, 12, 9, 0.94);
+    border: 1px solid #4b3a25;
+    border-radius: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 9px;
+    font-size: 11px;
+  }
+  .strip .left { display: flex; gap: 11px; align-items: center; color: #e2be68; }
+  .strip .val { color: #f6eedb; font-weight: 600; }
+  .strip .green { color: #5ceb6b; font-weight: 700; }
+  .strip .amber { color: #ffad2e; font-weight: 700; }
+  .strip .blue { color: #66ccff; font-weight: 700; }
+  .badge-live {
+    background: rgba(52, 130, 62, 0.25);
+    border: 1px solid rgba(92, 235, 107, 0.55);
+    color: #5ceb6b;
+    padding: 1px 6px;
+    border-radius: 2px;
+    font-size: 9.5px;
+    font-weight: 700;
+  }
+  .coin {
+    display: inline-block;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    vertical-align: -1px;
+    margin-left: 2px;
+    border: 1px solid rgba(0,0,0,0.65);
+  }
+  .coin-g { background: radial-gradient(circle at 35% 30%, #fff3a1, #e0a61c 70%, #8f6200); }
+  .coin-s { background: radial-gradient(circle at 35% 30%, #ffffff, #aeb6be 70%, #636b73); }
+  .coin-c { background: radial-gradient(circle at 35% 30%, #f5b98e, #bd6a38 70%, #6e3714); }
+
+  /* Full-width hero parchment pane */
+  .parchment {
+    margin: 7px 10px 7px;
+    background: linear-gradient(180deg, #caa86f 0%, #bd965b 55%, #b1884e 100%);
+    border: 1px solid #4d391f;
+    box-shadow: inset 0 0 24px rgba(72, 44, 14, 0.42);
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  /* Quiet single-line top toolbar */
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .search-box {
+    width: 184px;
+    height: 22px;
+    background: #17120d;
+    border: 1px solid #6b5230;
+    color: #a8997e;
+    font-size: 11px;
+    padding: 0 7px;
+    display: flex;
+    align-items: center;
+  }
+  .cats {
+    display: flex;
+    gap: 3px;
+    flex: 1;
+  }
+  .cat-pill {
+    flex: 1;
+    height: 22px;
+    background: rgba(34, 24, 15, 0.90);
+    border: 1px solid #594326;
+    color: #e6dac0;
+    font-size: 10.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cat-pill.active {
+    background: #472d12;
+    border-color: #e69d2c;
+    color: #ffd966;
+  }
+  .util-group {
+    display: flex;
+    gap: 4px;
+  }
+  .wow-btn {
+    height: 22px;
+    padding: 0 8px;
+    background: linear-gradient(180deg, #741b16, #470e0a);
+    border: 1px solid #8a6c3e;
+    border-radius: 2px;
+    color: #ffd966;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-shadow: 1px 1px 0 #000;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+  }
+  .wow-btn.subtle {
+    background: linear-gradient(180deg, #332619, #21180f);
+    border-color: #6b5434;
+    color: #efe3c8;
+  }
+  .wow-btn.hot {
+    background: linear-gradient(180deg, #8b4714, #592908);
+    border-color: #e69d2c;
+    color: #ffe380;
+  }
+  .wow-btn.blue {
+    background: linear-gradient(180deg, #1b4363, #11283c);
+    border-color: #4d9ad6;
+    color: #b8e4ff;
+  }
+
+  /* 13 x 5 Hero Item Grid (65 slots per page!) */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(13, 1fr);
+    gap: 5px;
+  }
+  .slot {
+    aspect-ratio: 1 / 1;
+    background: rgba(34, 24, 14, 0.45);
+    border: 2px solid rgba(72, 50, 26, 0.62);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 19px;
+  }
+  .slot.filled { background: #18110a; border-color: #82673d; }
+  .slot.q-poor { border-color: #848484; }
+  .slot.q-uncommon { border-color: #26d444; }
+  .slot.q-rare { border-color: #2c88ff; }
+  .slot.q-epic { border-color: #b24dff; }
+  .slot.q-quest { border-color: #f0c030; }
+  .slot.sel {
+    outline: 2px solid #ffd84a;
+    outline-offset: 0px;
+    box-shadow: 0 0 10px rgba(255, 216, 74, 0.55);
+    z-index: 2;
+  }
+  .slot .cnt {
+    position: absolute;
+    right: 2px;
+    bottom: 1px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #fff;
+    text-shadow: 1px 1px 1px #000, -1px 0 1px #000;
+  }
+  .slot .ilvl {
+    position: absolute;
+    left: 2px;
+    top: 1px;
+    font-size: 9px;
+    font-weight: 700;
+    color: #ffe270;
+    text-shadow: 1px 1px 1px #000;
+  }
+  .slot .qmark {
+    position: absolute;
+    right: 2px;
+    top: 0px;
+    font-size: 10px;
+    font-weight: 900;
+    color: #ffd200;
+    text-shadow: 1px 1px 1px #000;
+  }
+
+  /* Compact bottom footer inside parchment: Slim Inspector | Mini Bags/Tabs | Pager */
+  .grid-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+  }
+  .mini-inspector {
+    flex: 1;
+    height: 44px;
+    background: rgba(24, 18, 12, 0.94);
+    border: 1px solid #6b5430;
+    padding: 4px 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ins-ico {
+    width: 34px; height: 34px;
+    background: #140f09;
+    border: 2px solid #2c88ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+    flex-shrink: 0;
+  }
+  .ins-text { min-width: 0; flex: 1; }
+  .ins-line1 {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .ins-line2 {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 10.5px;
+    color: #cbbda2;
+    margin-top: 2px;
+    white-space: nowrap;
+  }
+
+  .mini-bags {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+  }
+  .mbag {
+    width: 30px;
+    height: 38px;
+    background: #231910;
+    border: 1px solid #5c4629;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    font-size: 13px;
+  }
+  .mbag.active { border-color: #ffd84a; background: #3d2810; }
+  .mbag span { font-size: 9px; color: #e8dcc4; font-weight: 700; line-height: 1; }
+
+  .pager {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .pager .plbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #3a2209;
+    min-width: 40px;
+    text-align: center;
+  }
+
+  /* Bottom dark leather tray */
+  .tray {
+    height: 28px;
+    margin: 0 10px;
+    background: rgba(16, 12, 9, 0.94);
+    border: 1px solid #4b3a25;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 0 10px;
+    font-size: 11px;
+    color: #b7aa92;
+  }
+  .tray-btns { display: flex; gap: 5px; }
+
+  /* Bottom tabs + prompt bar */
+  .tabs-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: -1px 0 0 10px;
+  }
+  .pad-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1px 5px;
+    border-radius: 9px;
+    font-size: 10px;
+    font-weight: 800;
+    background: #2b241c;
+    border: 1px solid #8a734b;
+    color: #ffd966;
+  }
+  .pad-a { background: #1e4d28; border-color: #4cd964; color: #b8ffc2; }
+  .pad-b { background: #5c1e1e; border-color: #ff5a52; color: #ffc2bf; }
+  .pad-x { background: #1c3d66; border-color: #4aa3ff; color: #c2e0ff; }
+  .pad-y { background: #5c4614; border-color: #ffca3a; color: #fff0b8; }
+  .tab {
+    height: 24px;
+    padding: 0 13px;
+    background: #1b150f;
+    border: 1px solid #59462a;
+    border-top: 0;
+    color: #d8b562;
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+  }
+  .tab.active {
+    background: #362918;
+    border-color: #e6ba4c;
+    color: #fff5df;
+  }
+  .prompt-bar {
+    margin-top: 5px;
+    height: 30px;
+    background: rgba(14, 11, 8, 0.94);
+    border: 1px solid #6b5434;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    font-size: 11px;
+    color: #efe3c8;
+  }
+  .prompt-bar span { display: inline-flex; align-items: center; gap: 4px; }
+</style>
+</head>
+<body>
+<div class="stack">
+
+  <!-- ===================== PADBAG v0.2 MOCK ===================== -->
+  <div class="block">
+    <div class="caption">PadBag — Full-Width 13×5 Hero Grid (65 slots/page) + Quiet Top Utility Bar + Compact Footer</div>
+    <div class="wow-win pad-glow">
+      <div class="portrait">🎒</div>
+      <div class="titlebar">PadBag — Inventory</div>
+      <div class="strip">
+        <div class="left">
+          <span>Bags: <b class="val">41 / 80</b> (<span class="green">39 free</span>)</span>
+          <span>Reag: <b class="blue">12/32</b></span>
+          <span>Junk: <b class="amber">1<i class="coin coin-g"></i> 24<i class="coin coin-s"></i></b></span>
+          <span class="badge-live">MERCHANT</span>
+        </div>
+        <div><b class="val">142</b><i class="coin coin-g"></i> <b class="val">35</b><i class="coin coin-s"></i> <b class="val">10</b><i class="coin coin-c"></i></div>
+      </div>
+
+      <div class="parchment">
+        <div class="toolbar">
+          <div class="search-box">🔍 Search name, boe, junk...</div>
+          <div class="cats">
+            <div class="cat-pill active">All</div>
+            <div class="cat-pill">Gear</div>
+            <div class="cat-pill">Use</div>
+            <div class="cat-pill">Trade</div>
+            <div class="cat-pill">Quest</div>
+            <div class="cat-pill">Junk</div>
+          </div>
+          <div class="util-group">
+            <div class="wow-btn subtle">⇅ Sort</div>
+            <div class="wow-btn hot">🪙 Junk (3)</div>
+            <div class="wow-btn subtle">⊞</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="slot filled">🪨</div>
+          <div class="slot filled q-rare sel">⚔️<span class="ilvl">58</span></div>
+          <div class="slot filled q-epic">🛡️<span class="ilvl">66</span></div>
+          <div class="slot filled q-uncommon">🥾<span class="ilvl">49</span></div>
+          <div class="slot filled q-uncommon">💍<span class="ilvl">52</span></div>
+          <div class="slot filled">🧪<span class="cnt">12</span></div>
+          <div class="slot filled">🍖<span class="cnt">20</span></div>
+          <div class="slot filled">🩹<span class="cnt">15</span></div>
+          <div class="slot filled">🌿<span class="cnt">20</span></div>
+          <div class="slot filled">🌿<span class="cnt">14</span></div>
+          <div class="slot filled">🧵<span class="cnt">20</span></div>
+          <div class="slot filled">⛏️<span class="cnt">18</span></div>
+          <div class="slot filled">✨<span class="cnt">9</span></div>
+
+          <div class="slot filled q-quest">📜<span class="qmark">!</span></div>
+          <div class="slot filled q-quest">🗝️<span class="qmark">!</span></div>
+          <div class="slot filled q-uncommon">🏹<span class="ilvl">54</span></div>
+          <div class="slot filled">🐟<span class="cnt">11</span></div>
+          <div class="slot filled">💎<span class="cnt">4</span></div>
+          <div class="slot filled q-poor">🦴<span class="cnt">3</span></div>
+          <div class="slot filled q-poor">🪶<span class="cnt">5</span></div>
+          <div class="slot filled q-poor">🪨</div>
+          <div class="slot filled">🧪<span class="cnt">5</span></div>
+          <div class="slot filled">📘</div>
+          <div class="slot filled">🍗<span class="cnt">8</span></div>
+          <div class="slot filled">🪵<span class="cnt">10</span></div>
+          <div class="slot filled">🧵<span class="cnt">6</span></div>
+
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div>
+
+        <div class="grid-footer">
+          <div class="mini-inspector">
+            <div class="ins-ico">⚔️</div>
+            <div class="ins-text">
+              <div class="ins-line1">
+                <span style="color:#459bff">Dal'Rend's Sacred Charge</span>
+                <span style="color:#ffe270">6<i class="coin coin-g"></i> 42<i class="coin coin-s"></i></span>
+              </div>
+              <div class="ins-line2">
+                <span>One-Hand Sword · iLvl 58 · <b style="color:#5ceb6b">BoE</b></span>
+                <span style="color:#8f826c">Backpack · #2</span>
+              </div>
+            </div>
+          </div>
+          <div class="mini-bags">
+            <div class="mbag active">🎒<span>6</span></div>
+            <div class="mbag">👜<span>8</span></div>
+            <div class="mbag">👜<span>10</span></div>
+            <div class="mbag">👜<span>9</span></div>
+            <div class="mbag">👜<span>6</span></div>
+            <div class="mbag">🧪<span>20</span></div>
+          </div>
+          <div class="pager">
+            <div class="wow-btn subtle">LT &lt;</div>
+            <div class="plbl">1 / 2</div>
+            <div class="wow-btn subtle">&gt; RT</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tray">
+        <span>Ready — right-click or [X] to use/sell.</span>
+        <div class="tray-btns">
+          <div class="wow-btn subtle">📦 Bank</div>
+          <div class="wow-btn">Blizzard UI</div>
+        </div>
+      </div>
+    </div>
+    <div class="tabs-row">
+      <span class="pad-pill">LB</span>
+      <div class="tab active">Bags</div>
+      <div class="tab">Alts &amp; Currencies</div>
+      <div class="tab">Settings</div>
+      <span class="pad-pill">RB</span>
+    </div>
+    <div class="prompt-bar">
+      <span><b class="pad-pill pad-a">A</b> Move</span>
+      <span><b class="pad-pill pad-x">X</b> Sell / Use</span>
+      <span><b class="pad-pill pad-y">Y</b> Menu</span>
+      <span><b class="pad-pill">R3</b> Sort</span>
+      <span><b class="pad-pill pad-b">B</b> Close</span>
+    </div>
+  </div>
+
+  <!-- ===================== PADBANK v0.2 MOCK ===================== -->
+  <div class="block">
+    <div class="caption">PadBank — Full-Width 13×5 Hero Vault (65 slots/page) + Quiet Top Utility Bar + Compact Footer</div>
+    <div class="wow-win pad-glow">
+      <div class="portrait">📦</div>
+      <div class="titlebar">PadBank — Vault</div>
+      <div class="strip">
+        <div class="left">
+          <span class="badge-live">LIVE BANK</span>
+          <span>Character: <b class="val">52 / 124</b> (<span class="green">72 free</span>)</span>
+        </div>
+        <div><span style="color:#cbbda2">Bags: 39</span> &nbsp;|&nbsp; <b class="val">142</b><i class="coin coin-g"></i> <b class="val">35</b><i class="coin coin-s"></i></div>
+      </div>
+
+      <div class="parchment">
+        <div class="toolbar">
+          <div class="search-box" style="width:148px">🔍 Search bank...</div>
+          <div class="cats">
+            <div class="cat-pill active">All</div>
+            <div class="cat-pill">Gear</div>
+            <div class="cat-pill">Use</div>
+            <div class="cat-pill">Trade</div>
+            <div class="cat-pill">Quest</div>
+          </div>
+          <div class="util-group">
+            <div class="wow-btn hot">⇄ Match (4)</div>
+            <div class="wow-btn subtle">🧪 Reag (7)</div>
+            <div class="wow-btn subtle">⇅ Sort</div>
+            <div class="wow-btn subtle">+Tab</div>
+            <div class="wow-btn blue">Warband</div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="slot filled q-epic sel">🧥<span class="ilvl">71</span></div>
+          <div class="slot filled q-epic">🪖<span class="ilvl">66</span></div>
+          <div class="slot filled q-rare">🗡️<span class="ilvl">60</span></div>
+          <div class="slot filled">🌿<span class="cnt">20</span></div>
+          <div class="slot filled">🌿<span class="cnt">20</span></div>
+          <div class="slot filled">🌿<span class="cnt">16</span></div>
+          <div class="slot filled">⛏️<span class="cnt">20</span></div>
+          <div class="slot filled">⛏️<span class="cnt">20</span></div>
+          <div class="slot filled">🧵<span class="cnt">20</span></div>
+          <div class="slot filled">🧵<span class="cnt">20</span></div>
+          <div class="slot filled">✨<span class="cnt">20</span></div>
+          <div class="slot filled">💎<span class="cnt">12</span></div>
+          <div class="slot filled">🧪<span class="cnt">10</span></div>
+
+          <div class="slot filled q-uncommon">📜</div>
+          <div class="slot filled q-rare">📜</div>
+          <div class="slot filled">🥩<span class="cnt">20</span></div>
+          <div class="slot filled">🐟<span class="cnt">20</span></div>
+          <div class="slot filled">🪵<span class="cnt">20</span></div>
+          <div class="slot filled">🧪<span class="cnt">8</span></div>
+          <div class="slot filled q-uncommon">🧤<span class="ilvl">55</span></div>
+          <div class="slot filled q-uncommon">👖<span class="ilvl">53</span></div>
+          <div class="slot filled">🪨<span class="cnt">20</span></div>
+          <div class="slot filled">🔥<span class="cnt">14</span></div>
+          <div class="slot filled">❄️<span class="cnt">9</span></div>
+          <div class="slot filled">⚡<span class="cnt">6</span></div>
+          <div class="slot filled">🔮<span class="cnt">5</span></div>
+
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+          <div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div><div class="slot"></div>
+        </div>
+
+        <div class="grid-footer">
+          <div class="mini-inspector">
+            <div class="ins-ico" style="border-color:#b24dff">🧥</div>
+            <div class="ins-text">
+              <div class="ins-line1">
+                <span style="color:#c86bff">Cloak of the Shrouded Mists</span>
+                <span style="color:#ffe270">Bags: 0 | Bank: 1</span>
+              </div>
+              <div class="ins-line2">
+                <span>Back · iLvl 71 · Soulbound</span>
+                <span style="color:#8f826c">Tab 1 · #1</span>
+              </div>
+            </div>
+          </div>
+          <div class="mini-bags">
+            <div class="mbag active">📦<span>14</span></div>
+            <div class="mbag">🌿<span>18</span></div>
+            <div class="mbag">⚔️<span>22</span></div>
+            <div class="mbag">🧪<span>18</span></div>
+          </div>
+          <div class="pager">
+            <div class="wow-btn subtle">LT &lt;</div>
+            <div class="plbl">1 / 2</div>
+            <div class="wow-btn subtle">&gt; RT</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tray">
+        <span>Ready — right-click or [X] withdraws; use Deposit tab for batch/professions.</span>
+        <div class="tray-btns">
+          <div class="wow-btn subtle">🎒 Bags</div>
+          <div class="wow-btn">Blizzard UI</div>
+        </div>
+      </div>
+    </div>
+    <div class="tabs-row">
+      <span class="pad-pill">LB</span>
+      <div class="tab active">Vault</div>
+      <div class="tab">Deposit</div>
+      <div class="tab">Alts</div>
+      <div class="tab">Settings</div>
+      <span class="pad-pill">RB</span>
+    </div>
+    <div class="prompt-bar">
+      <span><b class="pad-pill pad-a">A</b> Move</span>
+      <span><b class="pad-pill pad-x">X</b> Withdraw</span>
+      <span><b class="pad-pill pad-y">Y</b> Menu</span>
+      <span><b class="pad-pill">R3</b> Bags</span>
+      <span><b class="pad-pill pad-b">B</b> Close</span>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

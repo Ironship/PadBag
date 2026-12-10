@@ -1,0 +1,12 @@
+# Changelog
+
+## 0.1.0
+
+- Initial release of **PadBag**: gamepad-first unified World of Warcraft bag replacement built on the [PadMail](https://github.com/Ironship/PadMail) architecture with full mouse & keyboard support across Classic Era (`1.15.9`), WoW Forever (`16001`), TBC (`2.5.6`), WotLK (`3.4.5`/`3.80.2`), Cataclysm (`4.4.2`), MoP (`5.5.x`), and Retail (`12.1`–`12.2`).
+- **Unified Window & Left Side Tabs**: Baganator-style protruding Left Side Icon Tabs (`Bags | Alts & Currencies | Settings`, cycled with `LB`/`RB`), flush floating gamepad prompt bar, zero-jump locked window sizing across all tabs and category filters, and a one-click **Blizzard UI** toggle.
+- **Combat-Safe Bag Opening & Item Use**: Permanent per-`(bag, slot)` `ContainerFrameItemButtonTemplate` slots preallocated on login with per-bag container parents and zero-taint override-binding execution — open bags, filter items, and drink potions or use trinkets even during combat.
+- **Dynamic All-Slots Grid & Category Grouping**: Shows every bag slot at once (no slot pagination!) with configurable columns (`8–16`), slot size (`32–48px`), and panel scale (`75–135%`), plus an optional **Group by Category** toggle (`Quest`, `Gear`, `Consumables`, `Trade`, `Other`, `Junk`, `Empty`).
+- **Icon-First Toolbar & Quick Actions**: Instant live search (`boe`, `quest`, `junk`, `reagent`, item names & subtypes), 6 icon category filter pills (`All`, `Gear`, `Consumables`, `Trade`, `Quest`, `Junk`, stepped with `R-Stick Left/Right`), Group toggle, Sort & Restack, Sell All Junk (with live count & optional auto-sell at vendors), and Combine Stacks.
+- **Inspector, Bag Filter Strip & `[Y]` Item Menu**: Compact Selected Item Inspector strip alongside equipped bag filter icons (Backpack, Bags 1–4, Reagent Bag, Classic Keyring), plus `[Y]` Item Actions popup (Pickup, Context Transfer, Split Stack, Link to Chat, Dress Up, and double-confirmed Delete).
+- **Zero-Taint Companion Switching & Smart Docking**: Viewport-aware side-by-side docking with [PadBank](https://github.com/Ironship/PadBank), [PadMail](https://github.com/Ironship/PadMail), Merchant, Trade, Auction House, and Character windows, with seamless `LT`/`RT` gamepad window switching and rounded golden selection highlights.
+- **Alts & Currencies Tab + 12 Locales**: Tracks bags, gold, and realm totals across all alts (including WoW Forever two-word names), lets you browse/search any alt's cached bags offline, lists live tracked currencies, and ships full translations for all 12 WoW client locales.

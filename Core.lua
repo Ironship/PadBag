@@ -1,0 +1,550 @@
+-- PadBag: SavedVariables, defaults, alt bag caching, events, slash commands, and PadBagAPI.
+local ADDON, ns = ...
+
+ns.ADDON = ADDON
+ns.VERSION = "0.1.0"
+
+local DEFAULTS = {
+  enabled = true,
+  replaceBlizzard = true,   -- replace default Blizzard bags with unified PadBag window
+  language = "auto",        -- "auto" | "enUS" | "plPL" | ...
+
+  -- Auto-open contexts
+  autoOpenMerchant = true,
+  autoOpenBank = true,
+  autoOpenMail = false,     -- PadMail handles auto-open bags itself; avoid double toggle
+  autoOpenAH = false,
+  autoOpenTrade = false,
+
+  -- Bag behavior
+  autoSellJunk = false,     -- off by default for safety
+  groupByCategory = false,  -- visually group & sort items by category in All view
+  showEmptySlots = true,    -- show empty slots in All view
+  showItemLevel = true,     -- show item level badge on armor/weapons
+  showVendorPrice = true,   -- show vendor sell price in inspector
+  sortMode = "category",    -- "category" | "quality" | "native"
+  sortReverse = false,
+  sortInterval = 0.08,      -- 0.05..0.30s throttled step interval
+  printSummary = true,
+  playSound = true,
+
+  -- Gamepad & appearance
+  alwaysShowHints = false,
+  panelScale = 100,         -- 75..135 (%)
+  bagCols = 12,             -- 8..16 columns in dynamic bag grid
+  slotSize = 38,            -- 32..48 px slot size
+  panelAlpha = 94,          -- 50..100 (%)
+
+  -- Persistent state (preserved on ResetDefaults)
+  window = nil,
+  panelPos = nil,
+  chars = {},               -- [realmKey][charName] = { class, money, used, total, free, lastSeen, items = { ... } }
+}
+
+ns.DEFAULTS = DEFAULTS
+
+local function copyTable(src)
+  local out = {}
+  for k, v in pairs(src) do
+    out[k] = type(v) == "table" and copyTable(v) or v
+  end
+  return out
+end
+
+local function ensureDB()
+  if type(PadBagDB) ~= "table" then PadBagDB = {} end
+  for k, v in pairs(DEFAULTS) do
+    if PadBagDB[k] == nil then
+      PadBagDB[k] = type(v) == "table" and copyTable(v) or v
+    end
+  end
+  if type(PadBagDB.chars) ~= "table" then PadBagDB.chars = {} end
+  ns.db = PadBagDB
+end
+
+function ns.Print(msg)
+  if type(DEFAULT_CHAT_FRAME) == "table" and type(DEFAULT_CHAT_FRAME.AddMessage) == "function" then
+    DEFAULT_CHAT_FRAME:AddMessage(ns.L("chatPrefix") .. tostring(msg))
+  end
+end
+
+local scheduleGen = {}
+function ns.ScheduleOnce(tag, delay, fn)
+  local gen = (scheduleGen[tag] or 0) + 1
+  scheduleGen[tag] = gen
+  if type(fn) ~= "function" then return end
+  if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+    C_Timer.After(delay, function()
+      if scheduleGen[tag] == gen then fn() end
+    end)
+  end
+end
+
+function ns.RealmKey()
+  local realm = type(GetNormalizedRealmName) == "function" and GetNormalizedRealmName() or nil
+  if type(realm) ~= "string" or realm == "" then
+    realm = type(GetRealmName) == "function" and GetRealmName() or nil
+  end
+  if type(realm) ~= "string" or realm == "" then
+    if ns.Compat and ns.Compat.HasRegionalUniqueNames and ns.Compat.HasRegionalUniqueNames() then
+      local region = type(GetCurrentRegionName) == "function" and GetCurrentRegionName() or ""
+      local ruleset = ns.Compat.GetRegionalRuleset()
+      realm = (type(region) == "string" and region ~= "") and (region .. "-" .. ruleset) or ruleset
+    else
+      realm = "Default"
+    end
+  end
+  local faction = (type(UnitFactionGroup) == "function" and UnitFactionGroup("player")) or "Neutral"
+  return tostring(realm) .. ":" .. tostring(faction)
+end
+
+-- Saves a compact cross-alt snapshot of the current character's bags and gold.
+function ns.SaveCurrentCharacterSnapshot()
+  if not ns.db then return end
+  local name = ns.Compat.GetPlayerName()
+  if type(name) ~= "string" or name == "" then return end
+  local classToken = "PRIEST"
+  if type(UnitClass) == "function" then
+    local _, tok = UnitClass("player")
+    if ns.Compat.IsReadable(tok) and type(tok) == "string" and tok ~= "" then classToken = tok end
+  end
+
+  local key = ns.RealmKey()
+  ns.db.chars[key] = ns.db.chars[key] or {}
+
+  local items = {}
+  local totalSlots, freeSlots, usedSlots = 0, 0, 0
+  local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  for _, bag in ipairs(bagIDs) do
+    local num = ns.Compat.GetBagNumSlots(bag)
+    local free = ns.Compat.GetBagFreeSlots(bag)
+    free = tonumber(free) or 0
+    totalSlots = totalSlots + num
+    freeSlots = freeSlots + free
+    for slot = 1, num do
+      local info = ns.Compat.GetBagItemInfo(bag, slot)
+      if info and info.itemID then
+        usedSlots = usedSlots + 1
+        local itemName = ns.Compat.GetItemInfo(info.link or info.itemID)
+        items[#items + 1] = {
+          id = info.itemID,
+          link = info.link,
+          icon = info.icon,
+          count = info.count,
+          quality = info.quality,
+          name = type(itemName) == "string" and itemName or nil,
+          bag = bag,
+          slot = slot,
+        }
+      end
+    end
+  end
+
+  ns.db.chars[key][name] = {
+    class = classToken,
+    money = (type(GetMoney) == "function" and GetMoney()) or 0,
+    used = usedSlots,
+    free = freeSlots,
+    total = totalSlots,
+    lastSeen = type(time) == "function" and time() or 0,
+    items = items,
+  }
+end
+
+function ns.GetRealmCharacters()
+  if not ns.db then return {}, 0 end
+  local bucket = ns.db.chars[ns.RealmKey()] or {}
+  local current = ns.Compat.GetPlayerName()
+  local list = {}
+  local totalGold = 0
+  for charName, data in pairs(bucket) do
+    if type(data) == "table" then
+      local money = tonumber(data.money) or 0
+      totalGold = totalGold + money
+      list[#list + 1] = {
+        name = charName,
+        class = data.class or "PRIEST",
+        money = money,
+        used = tonumber(data.used) or 0,
+        free = tonumber(data.free) or 0,
+        total = tonumber(data.total) or 0,
+        lastSeen = tonumber(data.lastSeen) or 0,
+        items = type(data.items) == "table" and data.items or {},
+        isSelf = (current ~= nil and charName == current),
+      }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.isSelf ~= b.isSelf then return a.isSelf end
+    if a.money ~= b.money then return a.money > b.money end
+    return ns.Compat.LowerUTF8(a.name) < ns.Compat.LowerUTF8(b.name)
+  end)
+  return list, totalGold
+end
+
+function ns.Set(key, value)
+  if not ns.db then return end
+  ns.db[key] = value
+  if key == "language" then
+    ns.UpdateLanguage()
+    if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
+    if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  elseif key == "enabled" then
+    if not value then
+      if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
+      if ns.Panel and ns.Panel.Hide then ns.Panel:Hide() end
+      if ns.Panel and ns.Panel.SuppressBlizzardBags then ns.Panel:SuppressBlizzardBags(false) end
+    end
+  elseif key == "replaceBlizzard" then
+    if not value and ns.Panel and ns.Panel.SuppressBlizzardBags then
+      ns.Panel:SuppressBlizzardBags(false)
+    end
+  end
+  if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
+  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+function ns.ResetDefaults()
+  if not ns.db then return end
+  local keepChars = ns.db.chars
+  for k, v in pairs(DEFAULTS) do
+    if k ~= "chars" then
+      ns.db[k] = type(v) == "table" and copyTable(v) or v
+    end
+  end
+  ns.db.chars = keepChars
+  ns.UpdateLanguage()
+  if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
+  if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
+  if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
+  if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+end
+
+------------------------------------------------------------------------
+-- Event hub
+------------------------------------------------------------------------
+
+local events = CreateFrame("Frame")
+local registeredEvents = {
+  "ADDON_LOADED",
+  "PLAYER_LOGIN",
+  "PLAYER_ENTERING_WORLD",
+  "BAG_UPDATE_DELAYED",
+  "BAG_UPDATE_COOLDOWN",
+  "ITEM_LOCK_CHANGED",
+  "PLAYER_MONEY",
+  "CURRENCY_DISPLAY_UPDATE",
+  "CURSOR_CHANGED",
+  "MERCHANT_SHOW",
+  "MERCHANT_CLOSED",
+  "BANKFRAME_OPENED",
+  "BANKFRAME_CLOSED",
+  "MAIL_SHOW",
+  "MAIL_CLOSED",
+  "TRADE_SHOW",
+  "TRADE_CLOSED",
+  "AUCTION_HOUSE_SHOW",
+  "AUCTION_HOUSE_CLOSED",
+  "PLAYER_REGEN_DISABLED",
+  "PLAYER_REGEN_ENABLED",
+  "INPUT_DEVICE_INTERFACE_TRANSITION",
+  "GAME_PAD_ACTIVE_CHANGED",
+}
+
+for _, ev in ipairs(registeredEvents) do
+  pcall(events.RegisterEvent, events, ev)
+end
+
+local function debouncedSnapshot()
+  if ns._snapQueued then return end
+  ns._snapQueued = true
+  ns.ScheduleOnce("pb_snapshot", 0.6, function()
+    ns._snapQueued = false
+    ns.SaveCurrentCharacterSnapshot()
+  end)
+end
+
+events:SetScript("OnEvent", function(_, event, arg1)
+  if event == "ADDON_LOADED" then
+    if arg1 ~= ADDON then return end
+    ensureDB()
+    ns.UpdateLanguage()
+    if ns.Settings and ns.Settings.RegisterOptionsLauncher then
+      ns.Settings:RegisterOptionsLauncher()
+    end
+    if ns.Panel and ns.Panel.InstallBagHooks then
+      ns.Panel:InstallBagHooks()
+    end
+    return
+  end
+
+  if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+    ensureDB()
+    ns.UpdateLanguage()
+    ns.SaveCurrentCharacterSnapshot()
+    if ns.Panel and ns.Panel.InstallBagHooks then
+      ns.Panel:InstallBagHooks()
+      if ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not ns.Panel.showingBlizzard then
+        ns.Panel:SuppressBlizzardBags(true)
+      end
+    end
+    -- Preallocate PadBag's frame & live ContainerFrameItemButtonTemplate slots out of combat
+    -- so opening bags for the very first time during combat never causes creation taint.
+    if not ns.Compat.InCombat() and ns.Panel and ns.Panel.Create and not ns.Panel.frame then
+      ns.Panel:Create()
+    end
+    return
+  end
+
+  if event == "BAG_UPDATE_DELAYED" or event == "ITEM_LOCK_CHANGED" then
+    debouncedSnapshot()
+    if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "BAG_UPDATE_COOLDOWN" or event == "PLAYER_MONEY" or event == "CURRENCY_DISPLAY_UPDATE" or event == "CURSOR_CHANGED" then
+    if event == "PLAYER_MONEY" then debouncedSnapshot() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "MERCHANT_SHOW" then
+    ns.merchantOpen = true
+    if ns.db and ns.db.enabled then
+      if ns.db.autoOpenMerchant and ns.Panel and ns.Panel.OpenAuto then
+        ns.Panel:OpenAuto("merchant")
+      end
+      if ns.db.autoSellJunk and ns.Engine and ns.Engine.SellJunk then
+        ns.ScheduleOnce("pb_autosell", 0.25, function()
+          if ns.merchantOpen and ns.db and ns.db.autoSellJunk then
+            ns.Engine:SellJunk(true)
+          end
+        end)
+      end
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "MERCHANT_CLOSED" then
+    ns.merchantOpen = false
+    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("merchant") end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+        ns.Panel:SetCompanionFocus(false, true)
+      end
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "BANKFRAME_OPENED" then
+    ns.bankOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("bank")
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "BANKFRAME_CLOSED" then
+    ns.bankOpen = false
+    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("bank") end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+        ns.Panel:SetCompanionFocus(false, true)
+      end
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "MAIL_SHOW" then
+    ns.mailOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("mail")
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "MAIL_CLOSED" then
+    ns.mailOpen = false
+    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("mail") end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+        ns.Panel:SetCompanionFocus(false, true)
+      end
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "TRADE_SHOW" then
+    ns.tradeOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenTrade and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("trade")
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "TRADE_CLOSED" then
+    ns.tradeOpen = false
+    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("trade") end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+        ns.Panel:SetCompanionFocus(false, true)
+      end
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "AUCTION_HOUSE_SHOW" then
+    ns.ahOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenAH and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("ah")
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "AUCTION_HOUSE_CLOSED" then
+    ns.ahOpen = false
+    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("ah") end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+        ns.Panel:SetCompanionFocus(false, true)
+      end
+      ns.Panel:ApplyPosition()
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+    local inCombat = (event == "PLAYER_REGEN_DISABLED")
+    if inCombat and ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
+    if ns.Gamepad and ns.Gamepad.OnCombatChanged then
+      ns.Gamepad:OnCombatChanged(inCombat)
+    end
+    if inCombat then
+      if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+        ns.Panel:UpdateChrome()
+        ns.Panel:UpdateTrayText()
+      end
+    elseif ns.Panel and ns.Panel.OnLeaveCombat then
+      ns.Panel:OnLeaveCombat()
+    end
+    return
+  end
+
+  if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:Refresh() end
+    if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+    return
+  end
+end)
+
+------------------------------------------------------------------------
+-- Public Cross-Addon API (for PadMail / PadBank integration)
+------------------------------------------------------------------------
+
+_G.PadBagAPI = {
+  Open = function(yieldPad)
+    ensureDB()
+    if ns.Panel and ns.Panel.Show then
+      ns.Panel:Show(false, yieldPad)
+    end
+  end,
+  Close = function()
+    if ns.Panel and ns.Panel.Close then ns.Panel:Close() end
+  end,
+  Toggle = function()
+    ensureDB()
+    if ns.Panel and ns.Panel.Toggle then ns.Panel:Toggle() end
+  end,
+  IsShown = function()
+    return ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true or false
+  end,
+  SetPadActive = function(on)
+    if not (ns.Panel and ns.Panel.frame) then return end
+    if ns.Panel.SetCompanionFocus then
+      ns.Panel:SetCompanionFocus(not (on == true), true)
+    else
+      ns.Panel.frame.pbPadActive = (on == true)
+      if ns.Gamepad and ns.Gamepad.SyncFramePad then ns.Gamepad:SyncFramePad() end
+    end
+  end,
+  Focus = function()
+    if ns.Panel and ns.Panel.FocusSelf then ns.Panel:FocusSelf() end
+  end,
+  SyncDock = function()
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
+      ns.Panel:ApplyPosition()
+    end
+  end,
+}
+
+------------------------------------------------------------------------
+-- Slash commands & Addon Compartment
+------------------------------------------------------------------------
+
+SLASH_PADBAG1 = "/pbag"
+SLASH_PADBAG2 = "/padbag"
+
+SlashCmdList.PADBAG = function(msg)
+  ensureDB()
+  local cmd = (tostring(msg or ""):match("^%s*(%S+)") or ""):lower()
+  if cmd == "" or cmd == "show" or cmd == "toggle" then
+    if ns.Panel and ns.Panel.Toggle then ns.Panel:Toggle() end
+  elseif cmd == "config" or cmd == "settings" or cmd == "opt" then
+    if ns.Settings and ns.Settings.Toggle then ns.Settings:Toggle() end
+  elseif cmd == "sort" then
+    if ns.Engine and ns.Engine.StartSort then ns.Engine:StartSort() end
+  elseif cmd == "restack" or cmd == "stack" then
+    if ns.Engine and ns.Engine.StartCombine then ns.Engine:StartCombine() end
+  elseif cmd == "junk" or cmd == "sell" then
+    if ns.Engine and ns.Engine.SellJunk then ns.Engine:SellJunk(false) end
+  elseif cmd == "blizzard" or cmd == "classic" then
+    if ns.Panel and ns.Panel.SwitchToBlizzardUI then ns.Panel:SwitchToBlizzardUI() end
+  elseif cmd == "stop" then
+    if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(true) end
+  elseif cmd == "pad" then
+    if ns.Gamepad and ns.Gamepad.DebugPrint then ns.Gamepad:DebugPrint() end
+  else
+    ns.Print(ns.L("chatHelp"))
+  end
+end
+
+function PadBag_OnAddonCompartmentClick()
+  ensureDB()
+  if ns.Panel and ns.Panel.Toggle then ns.Panel:Toggle() end
+end

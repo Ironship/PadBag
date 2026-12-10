@@ -1,0 +1,609 @@
+-- PadBag: Inventory scanner, search & category filters, junk seller, throttled stack combiner, and deterministic sorter.
+local _, ns = ...
+
+local Engine = {
+  running = false,
+  mode = nil, -- "sort" | "combine" | "selljunk"
+  lastActionTime = 0,
+  stepsDone = 0,
+  stepsTotal = 1,
+  maxOps = 240,
+  opsCount = 0,
+  soldCount = 0,
+  soldValue = 0,
+  skipped = {},
+  statusText = nil,
+  lastSummary = nil,
+  entries = {},
+  stats = {
+    totalSlots = 0,
+    usedSlots = 0,
+    freeSlots = 0,
+    reagentFree = 0,
+    reagentTotal = 0,
+    junkCount = 0,
+    junkValue = 0,
+    stackableCount = 0,
+    bagMetas = {},
+  },
+}
+ns.Engine = Engine
+
+local CATEGORY_ORDER = {
+  quest = 1,
+  gear = 2,
+  consumable = 3,
+  trade = 4,
+  misc = 5,
+  junk = 6,
+}
+
+local function classifyItem(classID, subClassID, quality, isQuest, hasNoValue, isReagent)
+  if isQuest or classID == 12 then return "quest" end
+  if quality == 0 and not hasNoValue then return "junk" end
+  if classID == 2 or classID == 4 then return "gear" end
+  if classID == 0 then return "consumable" end
+  if classID == 7 or classID == 9 or classID == 3 or isReagent then return "trade" end
+  return "misc"
+end
+
+function Engine:BuildSlotRecord(bag, slot, bagMeta)
+  local info = ns.Compat.GetBagItemInfo(bag, slot)
+  if not info then
+    return {
+      bag = bag,
+      slot = slot,
+      empty = true,
+      bagName = bagMeta and bagMeta.name or "",
+      bagType = bagMeta and bagMeta.bagType or 0,
+      isReagentBag = bagMeta and bagMeta.isReagent or false,
+    }
+  end
+
+  local name, _, infoQuality, baseIlvl, _, itemType, itemSubType, maxStack, equipLoc, infoIcon, sellPrice, classID, subClassID, bindType, _, _, isCraftingReagent =
+    ns.Compat.GetItemInfo(info.link or info.itemID)
+  if classID == nil then
+    local _, _, _, instEquipLoc, instIcon, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(info.link or info.itemID)
+    classID = instClassID
+    subClassID = instSubClassID
+    equipLoc = equipLoc or instEquipLoc
+    infoIcon = infoIcon or instIcon
+  end
+
+  local quality = info.quality
+  if quality == nil or quality < 0 then quality = infoQuality or 1 end
+  local isQuest = ns.Compat.GetBagItemQuestInfo(bag, slot)
+  local category = classifyItem(classID, subClassID, quality, isQuest, info.hasNoValue, isCraftingReagent)
+  local ilvl = nil
+  if classID == 2 or classID == 4 then
+    ilvl = ns.Compat.GetDetailedItemLevel(info.link) or tonumber(baseIlvl)
+  end
+
+  return {
+    bag = bag,
+    slot = slot,
+    empty = false,
+    itemID = info.itemID,
+    link = info.link,
+    name = name or (info.link and info.link:match("%[(.-)%]")) or ("Item #" .. tostring(info.itemID)),
+    icon = info.icon or infoIcon or "Interface\\Icons\\INV_Misc_QuestionMark",
+    count = info.count or 1,
+    maxStack = tonumber(maxStack) or 1,
+    quality = quality,
+    locked = info.locked,
+    isBound = info.isBound,
+    readable = info.readable,
+    hasNoValue = info.hasNoValue,
+    sellPrice = tonumber(sellPrice) or 0,
+    classID = classID or -1,
+    subClassID = subClassID or 0,
+    itemType = itemType or "",
+    itemSubType = itemSubType or "",
+    equipLoc = equipLoc or "",
+    bindType = bindType or 0,
+    isQuest = isQuest or classID == 12,
+    isJunk = (quality == 0 and not info.hasNoValue and (tonumber(sellPrice) or 0) > 0),
+    isCraftingReagent = isCraftingReagent == true,
+    ilvl = ilvl,
+    category = category,
+    bagName = bagMeta and bagMeta.name or "",
+    bagType = bagMeta and bagMeta.bagType or 0,
+    isReagentBag = bagMeta and bagMeta.isReagent or false,
+  }
+end
+
+local function matchesSearch(rec, q)
+  if q == "" then return true end
+  if rec.empty then return false end
+  if q == "junk" or q == "grey" or q == "gray" then return rec.isJunk or rec.quality == 0 end
+  if q == "quest" then return rec.isQuest end
+  if q == "boe" then return rec.bindType == 2 and not rec.isBound end
+  if q == "soulbound" or q == "bop" then return rec.isBound == true end
+  if q == "reagent" or q == "trade" then return rec.category == "trade" or rec.isCraftingReagent end
+  if q == "gear" or q == "equip" then return rec.category == "gear" end
+  if ns.Compat.LowerUTF8(rec.name):find(q, 1, true) then return true end
+  if rec.itemType ~= "" and ns.Compat.LowerUTF8(rec.itemType):find(q, 1, true) then return true end
+  if rec.itemSubType ~= "" and ns.Compat.LowerUTF8(rec.itemSubType):find(q, 1, true) then return true end
+  return false
+end
+
+function Engine:Scan(filterBagID, category, searchText, showEmpty)
+  local bagIDs = ns.Compat.GetPlayerBagIDs(true)
+  local stats = {
+    totalSlots = 0,
+    usedSlots = 0,
+    freeSlots = 0,
+    reagentFree = 0,
+    reagentTotal = 0,
+    junkCount = 0,
+    junkValue = 0,
+    stackableCount = 0,
+    bagMetas = {},
+  }
+
+  local q = ns.Compat.LowerUTF8(tostring(searchText or ""):match("^%s*(.-)%s*$") or "")
+  local cat = category or "all"
+  local filtered = {}
+  local partialSeen = {}
+  local firstEmpty = nil
+
+  for _, bag in ipairs(bagIDs) do
+    local meta = ns.Compat.GetBagMeta(bag)
+    if meta.slots > 0 or (bag >= 0 and bag <= (NUM_BAG_SLOTS or 4)) then
+      stats.bagMetas[#stats.bagMetas + 1] = meta
+    end
+    if not meta.isKeyring then
+      if meta.isReagent then
+        stats.reagentTotal = stats.reagentTotal + meta.slots
+        stats.reagentFree = stats.reagentFree + meta.free
+      else
+        stats.totalSlots = stats.totalSlots + meta.slots
+        stats.freeSlots = stats.freeSlots + meta.free
+      end
+    end
+
+    local includeThisBag = (filterBagID == nil and not meta.isKeyring) or (filterBagID == bag)
+    for slot = 1, meta.slots do
+      local rec = self:BuildSlotRecord(bag, slot, meta)
+      if not rec.empty then
+        if not meta.isKeyring and not meta.isReagent then
+          stats.usedSlots = stats.usedSlots + 1
+        end
+        if rec.isJunk then
+          stats.junkCount = stats.junkCount + 1
+          stats.junkValue = stats.junkValue + (rec.sellPrice * rec.count)
+        end
+        if not meta.isKeyring and rec.maxStack > 1 and rec.count < rec.maxStack then
+          if partialSeen[rec.itemID] then
+            stats.stackableCount = stats.stackableCount + 1
+          else
+            partialSeen[rec.itemID] = true
+          end
+        end
+        if includeThisBag then
+          local catOk = (cat == "all") or (rec.category == cat)
+          if catOk and matchesSearch(rec, q) then
+            filtered[#filtered + 1] = rec
+          end
+        end
+      else
+        if includeThisBag then
+          if not firstEmpty then firstEmpty = rec end
+          if showEmpty and cat == "all" and q == "" then
+            filtered[#filtered + 1] = rec
+          end
+        end
+      end
+    end
+  end
+
+  -- Even when empty slots are hidden, append one empty drop slot if available so cursor swaps work cleanly.
+  if not showEmpty and cat == "all" and q == "" and firstEmpty then
+    filtered[#filtered + 1] = firstEmpty
+  end
+
+  self.stats = stats
+  self.entries = filtered
+  return filtered, stats
+end
+
+------------------------------------------------------------------------
+-- Throttled Batch Engine (Sell Junk, Combine Stacks, Custom Sort)
+------------------------------------------------------------------------
+
+local ticker = CreateFrame("Frame")
+ticker:Hide()
+
+function Engine:IsRunning()
+  return self.running == true
+end
+
+function Engine:GetProgress()
+  if not self.running then return 0, 0, 1 end
+  local total = math.max(1, self.stepsTotal or 1)
+  return math.max(0, math.min(1, (self.stepsDone or 0) / total)), self.stepsDone or 0, total
+end
+
+function Engine:Finish(reason, customSummary)
+  local wasRunning = self.running
+  local mode = self.mode
+  self.running = false
+  self.mode = nil
+  ticker:Hide()
+
+  if not wasRunning then return end
+
+  local summary = customSummary
+  if reason == "stopped" then
+    summary = ns.L("statusStopped")
+  elseif not summary then
+    if mode == "selljunk" then
+      if self.soldCount > 0 then
+        summary = ns.L("statusSoldJunk", self.soldCount, ns.Compat.FormatMoney(self.soldValue))
+      else
+        summary = ns.L("statusNoJunk")
+      end
+    elseif mode == "combine" then
+      summary = self.stepsDone > 0 and ns.L("statusCombined", self.stepsDone) or ns.L("statusAlreadyClean")
+    elseif mode == "sort" then
+      summary = ns.L("statusSorted")
+    end
+  end
+
+  if summary and reason ~= "silent" then
+    self.lastSummary = summary
+    self.statusText = summary
+    if ns.db and ns.db.printSummary then ns.Print(summary) end
+    ns.Compat.PlaySound(mode == "selljunk" and self.soldCount > 0 and "coin" or "done")
+  end
+
+  if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+end
+
+function Engine:Stop(notify)
+  if not self.running then return end
+  self:Finish(notify and "stopped" or "silent")
+end
+
+local function anyLockedInBags(bagIDs)
+  for _, bag in ipairs(bagIDs) do
+    local n = ns.Compat.GetBagNumSlots(bag)
+    for slot = 1, n do
+      local info = ns.Compat.GetBagItemInfo(bag, slot)
+      if info and info.locked then return true end
+    end
+  end
+  return false
+end
+
+function Engine:FindNextCombinePair()
+  local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  local partials = {}
+  for _, bag in ipairs(bagIDs) do
+    local meta = ns.Compat.GetBagMeta(bag)
+    for slot = 1, meta.slots do
+      local info = ns.Compat.GetBagItemInfo(bag, slot)
+      if info and info.itemID and not info.locked then
+        local _, _, _, _, _, _, _, maxStack = ns.Compat.GetItemInfo(info.link or info.itemID)
+        maxStack = tonumber(maxStack) or 1
+        if maxStack > 1 and info.count < maxStack then
+          local key = info.itemID
+          local prev = partials[key]
+          if prev then
+            local pairKey = string.format("%d:%d>%d:%d", bag, slot, prev.bag, prev.slot)
+            if not self.skipped[pairKey] then
+              return bag, slot, prev.bag, prev.slot, pairKey
+            end
+          else
+            partials[key] = { bag = bag, slot = slot, count = info.count, bagType = meta.bagType, isReagent = meta.isReagent }
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+local function sortComparator(a, b, mode)
+  if mode == "quality" then
+    if a.quality ~= b.quality then return a.quality > b.quality end
+    local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+    if na ~= nb then return na < nb end
+    if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+    return a.count > b.count
+  end
+  -- Default: category -> quality -> ilvl -> name -> itemID -> count
+  local ca = CATEGORY_ORDER[a.category] or 5
+  local cb = CATEGORY_ORDER[b.category] or 5
+  if ca ~= cb then return ca < cb end
+  if a.quality ~= b.quality then return a.quality > b.quality end
+  local ia, ib = a.ilvl or 0, b.ilvl or 0
+  if ia ~= ib then return ia > ib end
+  local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+  if na ~= nb then return na < nb end
+  if a.itemID ~= b.itemID then return a.itemID < b.itemID end
+  return a.count > b.count
+end
+
+function Engine:FindNextSortSwap()
+  -- Sort general-purpose bags (bagType == 0, non-reagent, non-keyring) safely without violating bag families.
+  local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  local slots = {}
+  local items = {}
+
+  for _, bag in ipairs(bagIDs) do
+    local meta = ns.Compat.GetBagMeta(bag)
+    if meta.slots > 0 and meta.bagType == 0 and not meta.isReagent and not meta.isKeyring then
+      for slot = 1, meta.slots do
+        local rec = self:BuildSlotRecord(bag, slot, meta)
+        slots[#slots + 1] = rec
+        if not rec.empty then
+          items[#items + 1] = rec
+        end
+      end
+    end
+  end
+
+  if #items <= 1 then return nil end
+
+  local sortMode = (ns.db and ns.db.sortMode) or "category"
+  local desired = {}
+  for i = 1, #items do desired[i] = items[i] end
+  table.sort(desired, function(a, b) return sortComparator(a, b, sortMode) end)
+
+  local reverse = ns.db and ns.db.sortReverse == true
+  for rank = 1, #desired do
+    local targetIdx = reverse and (#slots - rank + 1) or rank
+    local dst = slots[targetIdx]
+    local want = desired[rank]
+    if dst and want then
+      local same = (not dst.empty) and dst.itemID == want.itemID and dst.count == want.count and dst.quality == want.quality
+      if not same then
+        -- Find a matching instance of `want` at a later/different position that isn't already settled.
+        for j = 1, #slots do
+          local s = slots[j]
+          if j ~= targetIdx and not s.empty and not s.locked and not dst.locked
+              and s.itemID == want.itemID and s.count == want.count and s.quality == want.quality then
+            local alreadySettled = reverse and (j > targetIdx) or (j < targetIdx)
+            if not alreadySettled then
+              local swapKey = string.format("%d:%d<>%d:%d", s.bag, s.slot, dst.bag, dst.slot)
+              if not self.skipped[swapKey] then
+                return s.bag, s.slot, dst.bag, dst.slot, swapKey
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+function Engine:FindNextJunkSlot()
+  local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  for _, bag in ipairs(bagIDs) do
+    local meta = ns.Compat.GetBagMeta(bag)
+    for slot = 1, meta.slots do
+      local rec = self:BuildSlotRecord(bag, slot, meta)
+      if not rec.empty and not rec.locked and rec.isJunk then
+        local key = bag .. ":" .. slot .. ":" .. rec.itemID
+        if not self.skipped[key] then
+          return rec, key
+        end
+      end
+    end
+  end
+  return nil
+end
+
+function Engine:Step()
+  if not self.running then
+    ticker:Hide()
+    return
+  end
+  if ns.Compat.InCombat() then
+    self:Finish("stopped")
+    return
+  end
+  local now = GetTime()
+  local interval = (ns.db and tonumber(ns.db.sortInterval)) or 0.08
+  if self.mode == "selljunk" then interval = math.max(interval, 0.12) end
+  if now - (self.lastActionTime or 0) < interval then return end
+
+  self.opsCount = (self.opsCount or 0) + 1
+  if self.opsCount > self.maxOps then
+    self:Finish("done")
+    return
+  end
+
+  if self.mode == "selljunk" then
+    if ns.Compat.GetInteractionContext() ~= "merchant" then
+      self:Finish("done")
+      return
+    end
+    local rec, key = self:FindNextJunkSlot()
+    if not rec then
+      self:Finish("done")
+      return
+    end
+    self.lastActionTime = now
+    self.skipped[key] = true
+    ns.Compat.UseBagItemUnsafe(rec.bag, rec.slot)
+    self.soldCount = (self.soldCount or 0) + 1
+    self.soldValue = (self.soldValue or 0) + (rec.sellPrice * rec.count)
+    self.stepsDone = self.soldCount
+    self.statusText = ns.L("statusSellingJunk", self.soldCount, self.stepsTotal)
+    if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    return
+  end
+
+  local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  if anyLockedInBags(bagIDs) then return end
+
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+
+  -- Both "combine" and "sort" combine partial stacks first.
+  local sBag, sSlot, dBag, dSlot, pairKey = self:FindNextCombinePair()
+  if sBag then
+    self.lastActionTime = now
+    self.skipped[pairKey] = true
+    ns.Compat.PickupBagItem(sBag, sSlot)
+    ns.Compat.PickupBagItem(dBag, dSlot)
+    if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    self.stepsDone = (self.stepsDone or 0) + 1
+    self.statusText = self.mode == "combine" and ns.L("statusCombining", self.stepsDone) or ns.L("statusSorting", self.stepsDone)
+    if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    return
+  end
+
+  if self.mode == "combine" then
+    self:Finish("done")
+    return
+  end
+
+  if self.mode == "sort" then
+    local aBag, aSlot, bBag, bSlot, swapKey = self:FindNextSortSwap()
+    if not aBag then
+      self:Finish("done")
+      return
+    end
+    self.lastActionTime = now
+    self.skipped[swapKey] = true
+    ns.Compat.PickupBagItem(aBag, aSlot)
+    ns.Compat.PickupBagItem(bBag, bSlot)
+    if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    self.stepsDone = (self.stepsDone or 0) + 1
+    self.stepsTotal = math.max(self.stepsTotal, self.stepsDone + 4)
+    self.statusText = ns.L("statusSorting", self.stepsDone)
+    if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+  end
+end
+
+ticker:SetScript("OnUpdate", function()
+  if Engine.running then Engine:Step() else ticker:Hide() end
+end)
+
+function Engine:StartCombine()
+  if ns.Compat.InCombat() then
+    ns.Print(ns.L("chatCombatBlocked"))
+    return false
+  end
+  if self.running then self:Stop(false) end
+  self.running = true
+  self.mode = "combine"
+  self.opsCount = 0
+  self.stepsDone = 0
+  self.stepsTotal = math.max(1, (self.stats and self.stats.stackableCount) or 1)
+  self.skipped = {}
+  self.lastActionTime = 0
+  self.statusText = ns.L("statusCombining", 0)
+  ticker:Show()
+  self:Step()
+  return true
+end
+
+function Engine:StartSort()
+  if ns.Compat.InCombat() then
+    ns.Print(ns.L("chatCombatBlocked"))
+    return false
+  end
+  if self.running then self:Stop(false) end
+
+  local mode = (ns.db and ns.db.sortMode) or "category"
+  if mode == "native" and ns.Compat.HasNativeSort() then
+    ns.Compat.SortBagsNative()
+    self.lastSummary = ns.L("statusSorted")
+    self.statusText = self.lastSummary
+    ns.Compat.PlaySound("done")
+    if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
+    return true
+  end
+
+  self.running = true
+  self.mode = "sort"
+  self.opsCount = 0
+  self.stepsDone = 0
+  self.stepsTotal = math.max(8, (self.stats and self.stats.usedSlots) or 12)
+  self.skipped = {}
+  self.lastActionTime = 0
+  self.statusText = ns.L("statusSorting", 0)
+  ticker:Show()
+  self:Step()
+  return true
+end
+
+function Engine:SellJunk(isAuto)
+  if ns.Compat.InCombat() then
+    if not isAuto then ns.Print(ns.L("chatCombatBlocked")) end
+    return false
+  end
+  self:Scan(nil, "all", "", false)
+  local count = self.stats.junkCount or 0
+  local val = self.stats.junkValue or 0
+  if count <= 0 then
+    if not isAuto then
+      self.statusText = ns.L("statusNoJunk")
+      ns.Print(ns.L("statusNoJunk"))
+      if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    end
+    return false
+  end
+  if ns.Compat.GetInteractionContext() ~= "merchant" then
+    local msg = ns.L("statusJunkPreview", count, ns.Compat.FormatMoney(val))
+    self.statusText = msg
+    ns.Print(msg)
+    if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
+    return false
+  end
+  if self.running then self:Stop(false) end
+  self.running = true
+  self.mode = "selljunk"
+  self.opsCount = 0
+  self.stepsDone = 0
+  self.stepsTotal = count
+  self.soldCount = 0
+  self.soldValue = 0
+  self.skipped = {}
+  self.lastActionTime = 0
+  self.statusText = ns.L("statusSellingJunk", 0, count)
+  ticker:Show()
+  self:Step()
+  return true
+end
+
+function Engine:ContextTransfer(bag, slot)
+  if ns.Compat.InCombat() then return false end
+  local ctx = ns.Compat.GetInteractionContext()
+  if ctx == "bank" and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.DepositBagSlot) == "function" then
+    local ok, moved = pcall(_G.PadBankAPI.DepositBagSlot, bag, slot)
+    if ok and moved then
+      ns.Compat.PlaySound("click")
+      return true
+    end
+  end
+  if ctx == "merchant" or ctx == "bank" or ctx == "mail" or ctx == "trade" then
+    ns.Compat.UseBagItemUnsafe(bag, slot)
+    ns.Compat.PlaySound(ctx == "merchant" and "coin" or "click")
+    return true
+  end
+  return false
+end
+
+function Engine:DeleteItem(bag, slot)
+  if ns.Compat.InCombat() then return false end
+  if type(ClearCursor) == "function" then pcall(ClearCursor) end
+  ns.Compat.PickupBagItem(bag, slot)
+  if type(CursorHasItem) == "function" and CursorHasItem() and type(DeleteCursorItem) == "function" then
+    pcall(DeleteCursorItem)
+    ns.Compat.PlaySound("warn")
+    return true
+  end
+  return false
+end
+
+function Engine:OnBagUpdate()
+  -- Allow immediate next tick once server confirms move/unlock.
+  if self.running then
+    self.lastActionTime = 0
+  end
+end
