@@ -2,7 +2,7 @@
 ## Title: PadBag
 ## Notes: Gamepad-first unified bag replacement with secure item use, category filters, instant search, smart sort & restack, junk seller, alt inventory cache, and full mouse support. Type /pbag to open.
 ## Author: Ironship
-## Version: 0.1.0
+## Version: 0.1.1
 ## Category: Inventory
 ## SavedVariables: PadBagDB
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08

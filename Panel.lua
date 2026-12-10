@@ -31,6 +31,7 @@ local WIN_HEIGHT = 474
 local DUAL_WIN_WIDTH = 680
 local DUAL_WIN_HEIGHT = 474
 local RIGHT_PANE_W = 276
+local ALTS_RIGHT_W = 216
 local MAX_BAG_SLOTS = 200
 local ALTS_PER_PAGE = 6
 local CURR_PER_PAGE = 7
@@ -861,6 +862,12 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
+    ns.Gamepad:ClearSelection()
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
+      self:SelectInitialNode()
+    end
+  end
 end
 
 function Panel:FocusSelf()
@@ -1652,7 +1659,10 @@ local function buildAltsPanes(leftPane, rightPane)
         Panel.altSearch = ""
         if ui.altSearchEdit then ui.altSearchEdit:SetText("") end
         ns.Compat.PlaySound("click")
+        ns.Gamepad:ClearSelection()
+        Panel:LayoutPanes()
         Panel:Refresh()
+        Panel:SelectInitialNode()
       end
     end)
     r:SetPoint("TOPLEFT", charListBox.head, "BOTTOMLEFT", 0, -(4 + (i - 1) * 48))
@@ -1669,7 +1679,10 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.backBtn = makeWoWButton(altView, 92, 22, ns.L("btnBack"), function()
     Panel.selectedAlt = nil
     ns.Compat.PlaySound("click")
+    ns.Gamepad:ClearSelection()
+    Panel:LayoutPanes()
     Panel:Refresh()
+    Panel:SelectInitialNode()
   end)
   altView.backBtn:SetPoint("TOPLEFT", 0, 0)
 
@@ -1686,10 +1699,12 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.title:SetPoint("TOPLEFT", 2, -28)
   altView.title:SetPoint("TOPRIGHT", -2, -28)
   altView.title:SetJustifyH("LEFT")
+  altView.title:SetMaxLines(1)
+  altView.title:SetWordWrap(false)
   altView.title:SetTextColor(unpack(COLOR.ink))
 
   altView.slots = {}
-  for i = 1, 45 do -- 9 x 5 cached slots
+  for i = 1, 64 do -- dynamic responsive cached slots grid
     local okS, s = pcall(CreateFrame, "Button", nil, altView, "BackdropTemplate")
     if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, altView) end
     s:SetSize(44, 44)
@@ -2082,19 +2097,34 @@ function Panel:LayoutPanes(displayEntries, groups)
     end
   else
     -- Dual-pane tabs (Alts / Settings) keep the EXACT SAME stable window size — zero jumping!
+    -- Alts tab uses a sleeker right pane (ALTS_RIGHT_W) and responsive columns so items never overflow.
+    local curRightW = (self.activeTab == "alts") and ALTS_RIGHT_W or RIGHT_PANE_W
+    if self.leftOuter then
+      self.leftOuter:ClearAllPoints()
+      self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -65)
+      self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + curRightW + 10), 44)
+    end
     if self.altsUI and self.altsUI.altView and self.altsLeft then
-      local lw = winW - 20 - RIGHT_PANE_W - 10 - 14
-      local subGap = 5
-      local subSlot = math.max(30, math.min(40, math.floor((lw - subGap * 8) / 9)))
-      local totalW = subSlot * 9 + subGap * 8
+      local lw = winW - 20 - ALTS_RIGHT_W - 10 - 14
+      local subGap = 4
+      local altCols = math.max(5, math.min(9, math.floor((lw + subGap) / (34 + subGap))))
+      local subSlot = math.max(26, math.min(40, math.floor((lw - subGap * (altCols - 1)) / altCols)))
+      local totalW = subSlot * altCols + subGap * (altCols - 1)
       local startX = math.max(0, math.floor((lw - totalW) / 2))
-      for i = 1, 45 do
-        local col = (i - 1) % 9
-        local row = math.floor((i - 1) / 9)
-        local s = self.altsUI.altView.slots[i]
-        s:ClearAllPoints()
-        s:SetSize(subSlot, subSlot)
-        s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(46 + row * (subSlot + subGap)))
+      local availH = math.max(160, winH - 125 - 14 - 46 - 28)
+      local altRows = math.max(4, math.min(8, math.floor((availH + subGap) / (subSlot + subGap))))
+      local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
+      self.altSlotsPerPage = perPage
+      for i, s in ipairs(self.altsUI.altView.slots) do
+        if i <= perPage then
+          local col = (i - 1) % altCols
+          local row = math.floor((i - 1) / altCols)
+          s:ClearAllPoints()
+          s:SetSize(subSlot, subSlot)
+          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(46 + row * (subSlot + subGap)))
+        else
+          s:Hide()
+        end
       end
     end
   end
@@ -2425,6 +2455,21 @@ function Panel:SelectInitialNode()
     if first and first.pbPadFocus and first:IsShown() then
       ns.Gamepad:SelectNode(self.frame, first)
       return
+    end
+  elseif self.activeTab == "alts" and self.altsUI then
+    if self.selectedAlt and self.altsUI.altView then
+      local first = self.altsUI.altView.slots and self.altsUI.altView.slots[1]
+      local target = (first and first:IsShown()) and first or self.altsUI.altView.backBtn
+      if target and target:IsVisible() then
+        ns.Gamepad:SelectNode(self.frame, target)
+        return
+      end
+    elseif self.altsUI.charListBox and self.altsUI.charListBox.rows then
+      local first = self.altsUI.charListBox.rows[1]
+      if first and first:IsShown() then
+        ns.Gamepad:SelectNode(self.frame, first)
+        return
+      end
     end
   end
   local nodes = ns.Gamepad:CollectNodes(self.frame)
@@ -3069,12 +3114,13 @@ function Panel:Refresh()
           list[#list + 1] = it
         end
       end
-      local maxP = math.max(1, math.ceil(#list / 45))
+      local perPage = self.altSlotsPerPage or 48
+      local maxP = math.max(1, math.ceil(#list / perPage))
       if self.altPageNum > maxP then self.altPageNum = maxP end
-      local sIdx = (self.altPageNum - 1) * 45
-      for i = 1, 45 do
+      local sIdx = (self.altPageNum - 1) * perPage
+      for i = 1, #ui.altView.slots do
         local s = ui.altView.slots[i]
-        local it = list[sIdx + i]
+        local it = (i <= perPage) and list[sIdx + i] or nil
         if it then
           s.pbLink = it.link
           s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -3126,6 +3172,12 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
+    ns.Gamepad:ClearSelection()
+    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
+      self:SelectInitialNode()
+    end
+  end
 end
 
 function Panel:Relocalize()
