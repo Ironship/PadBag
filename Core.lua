@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.6"
+ns.VERSION = "0.1.7"
 
 local DEFAULTS = {
   enabled = true,
@@ -247,6 +247,8 @@ local registeredEvents = {
   "TRADE_CLOSED",
   "AUCTION_HOUSE_SHOW",
   "AUCTION_HOUSE_CLOSED",
+  "PLAYER_INTERACTION_MANAGER_FRAME_SHOW",
+  "PLAYER_INTERACTION_MANAGER_FRAME_HIDE",
   "LOOT_OPENED",
   "LOOT_CLOSED",
   "PLAYER_REGEN_DISABLED",
@@ -266,6 +268,89 @@ local function debouncedSnapshot()
     ns._snapQueued = false
     ns.SaveCurrentCharacterSnapshot()
   end)
+end
+
+local function afterContextOpen()
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+    ns.Panel:ApplyPosition()
+    ns.Panel:RequestRefresh()
+  end
+end
+
+local function afterContextClose()
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+    if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
+      ns.Panel:SetCompanionFocus(false, true)
+    end
+    ns.Panel:ApplyPosition()
+    ns.Panel:RequestRefresh()
+  end
+end
+
+local function handleContextShow(kind)
+  if kind == "merchant" then
+    ns.merchantOpen = true
+    if ns.db and ns.db.enabled then
+      if ns.db.autoOpenMerchant and ns.Panel and ns.Panel.OpenAuto then
+        ns.Panel:OpenAuto("merchant")
+      end
+      if ns.db.autoSellJunk and ns.Engine and ns.Engine.SellJunk then
+        ns.ScheduleOnce("pb_autosell", 0.25, function()
+          if ns.merchantOpen and ns.db and ns.db.autoSellJunk then
+            ns.Engine:SellJunk(true)
+          end
+        end)
+      end
+    end
+  elseif kind == "bank" then
+    ns.bankOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("bank")
+    end
+  elseif kind == "mail" then
+    ns.mailOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("mail")
+    end
+  elseif kind == "trade" then
+    ns.tradeOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenTrade and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("trade")
+    end
+  elseif kind == "ah" then
+    ns.ahOpen = true
+    if ns.db and ns.db.enabled and ns.db.autoOpenAH and ns.Panel and ns.Panel.OpenAuto then
+      ns.Panel:OpenAuto("ah")
+    end
+  end
+  afterContextOpen()
+end
+
+local function handleContextClose(kind)
+  if kind == "merchant" then
+    ns.merchantOpen = false
+  elseif kind == "bank" then
+    ns.bankOpen = false
+  elseif kind == "mail" then
+    ns.mailOpen = false
+  elseif kind == "trade" then
+    ns.tradeOpen = false
+  elseif kind == "ah" then
+    ns.ahOpen = false
+  end
+  if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto(kind) end
+  afterContextClose()
+end
+
+local function interactionTypeToKind(interactionType)
+  local it = type(Enum) == "table" and Enum.PlayerInteractionType or nil
+  if type(it) ~= "table" or interactionType == nil then return nil end
+  if interactionType == it.Merchant then return "merchant" end
+  if interactionType == it.Banker then return "bank" end
+  if interactionType == it.MailInfo then return "mail" end
+  if interactionType == it.TradePartner then return "trade" end
+  if interactionType == it.Auctioneer then return "ah" end
+  return nil
 end
 
 events:SetScript("OnEvent", function(_, event, arg1)
@@ -326,135 +411,63 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "MERCHANT_SHOW" then
-    ns.merchantOpen = true
-    if ns.db and ns.db.enabled then
-      if ns.db.autoOpenMerchant and ns.Panel and ns.Panel.OpenAuto then
-        ns.Panel:OpenAuto("merchant")
-      end
-      if ns.db.autoSellJunk and ns.Engine and ns.Engine.SellJunk then
-        ns.ScheduleOnce("pb_autosell", 0.25, function()
-          if ns.merchantOpen and ns.db and ns.db.autoSellJunk then
-            ns.Engine:SellJunk(true)
-          end
-        end)
-      end
-    end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextShow("merchant")
     return
   end
 
   if event == "MERCHANT_CLOSED" then
-    ns.merchantOpen = false
-    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("merchant") end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
-        ns.Panel:SetCompanionFocus(false, true)
-      end
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextClose("merchant")
     return
   end
 
   if event == "BANKFRAME_OPENED" then
-    ns.bankOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto then
-      ns.Panel:OpenAuto("bank")
-    end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextShow("bank")
     return
   end
 
   if event == "BANKFRAME_CLOSED" then
-    ns.bankOpen = false
-    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("bank") end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
-        ns.Panel:SetCompanionFocus(false, true)
-      end
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextClose("bank")
     return
   end
 
   if event == "MAIL_SHOW" then
-    ns.mailOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto then
-      ns.Panel:OpenAuto("mail")
-    end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextShow("mail")
     return
   end
 
   if event == "MAIL_CLOSED" then
-    ns.mailOpen = false
-    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("mail") end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
-        ns.Panel:SetCompanionFocus(false, true)
-      end
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextClose("mail")
     return
   end
 
   if event == "TRADE_SHOW" then
-    ns.tradeOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenTrade and ns.Panel and ns.Panel.OpenAuto then
-      ns.Panel:OpenAuto("trade")
-    end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextShow("trade")
     return
   end
 
   if event == "TRADE_CLOSED" then
-    ns.tradeOpen = false
-    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("trade") end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
-        ns.Panel:SetCompanionFocus(false, true)
-      end
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextClose("trade")
     return
   end
 
   if event == "AUCTION_HOUSE_SHOW" then
-    ns.ahOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenAH and ns.Panel and ns.Panel.OpenAuto then
-      ns.Panel:OpenAuto("ah")
-    end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
-    end
+    handleContextShow("ah")
     return
   end
 
   if event == "AUCTION_HOUSE_CLOSED" then
-    ns.ahOpen = false
-    if ns.Panel and ns.Panel.CloseAuto then ns.Panel:CloseAuto("ah") end
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
-      if ns.Panel.companionFocus and not ns.Panel:GetCompanionInfo() then
-        ns.Panel:SetCompanionFocus(false, true)
+    handleContextClose("ah")
+    return
+  end
+
+  if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" or event == "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" then
+    local kind = interactionTypeToKind(arg1)
+    if kind then
+      if event == "PLAYER_INTERACTION_MANAGER_FRAME_SHOW" then
+        handleContextShow(kind)
+      else
+        handleContextClose(kind)
       end
-      ns.Panel:ApplyPosition()
-      ns.Panel:RequestRefresh()
     end
     return
   end
@@ -466,7 +479,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
       ns.Gamepad:OnCombatChanged(inCombat)
     end
     if inCombat then
-      if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel and ns.Panel.OnEnterCombat then
+        ns.Panel:OnEnterCombat()
+      elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
         ns.Panel:UpdateChrome()
         ns.Panel:UpdateTrayText()
       end
@@ -526,6 +541,22 @@ _G.PadBagAPI = {
   SyncDock = function()
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
       ns.Panel:ApplyPosition()
+    end
+  end,
+  RegisterItemOverlay = function(id, callback)
+    if ns.Panel and ns.Panel.RegisterItemOverlay then
+      return ns.Panel:RegisterItemOverlay(id, callback)
+    end
+    return false
+  end,
+  UnregisterItemOverlay = function(id)
+    if ns.Panel and ns.Panel.UnregisterItemOverlay then
+      ns.Panel:UnregisterItemOverlay(id)
+    end
+  end,
+  RefreshItemOverlays = function()
+    if ns.Panel and ns.Panel.RefreshItemOverlays then
+      ns.Panel:RefreshItemOverlays()
     end
   end,
 }

@@ -22,6 +22,7 @@ local Panel = {
   currPageNum = 1,
   deleteArmedUntil = 0,
   deleteArmedKey = nil,
+  itemOverlays = {},
 }
 ns.Panel = Panel
 
@@ -625,8 +626,37 @@ function Panel:InstallBagHooks()
     if Panel._internalToggle or not shouldReplace() then return end
     local now = GetTime()
     if (now - lastToggleAt) < 0.05 then return end
+    if Panel.lastAutoAt and (now - Panel.lastAutoAt) < 0.08 then return end
     lastToggleAt = now
     Panel:Toggle()
+  end
+
+  local AUTO_BAG_STACK_PATTERNS = {
+    "OpenAllBags",
+    "CloseAllBags",
+    "OpenAllBagsMatchingContext",
+    "OpenBackpack",
+    "CloseBackpack",
+    "OpenBag",
+    "CloseBag",
+    "MerchantFrame",
+    "BankFrame",
+    "MailFrame",
+    "SendMailFrame",
+    "TradeFrame",
+    "AuctionHouseFrame",
+    "AuctionFrame",
+    "PlayerInteractionFrameManager",
+  }
+
+  local function isAutomatedBagCall(stack)
+    if type(stack) ~= "string" or stack == "" then return false end
+    for _, pat in ipairs(AUTO_BAG_STACK_PATTERNS) do
+      if stack:find(pat, 1, true) then
+        return true
+      end
+    end
+    return false
   end
 
   -- Show the "PadBag" return button when the user opens Blizzard bags after clicking "Blizzard UI".
@@ -657,17 +687,17 @@ function Panel:InstallBagHooks()
   end
 
   if type(hooksecurefunc) == "function" then
-    if type(_G.ToggleAllBags) == "function" then
-      hooksecurefunc("ToggleAllBags", function() toggleOnce() end)
-    end
     local function directToggleOnly()
-      local stack = type(debugstack) == "function" and debugstack(2, 6, 0) or ""
-      if stack:find("OpenAllBags", 1, true) or stack:find("CloseAllBags", 1, true) then
+      -- Inspect the full call stack (not a shallow slice) so Blizzard's automated
+      -- Merchant/Bank/Mail/AH OpenAllBags -> OpenBackpack/OpenBag -> ToggleBackpack_Combined
+      -- chain never toggles PadBag back closed right after OpenAuto() opened it.
+      local stack = type(debugstack) == "function" and debugstack(2) or ""
+      if isAutomatedBagCall(stack) then
         return
       end
       toggleOnce()
     end
-    for _, fnName in ipairs({ "ToggleBackpack", "ToggleBag", "ToggleBackpack_Combined" }) do
+    for _, fnName in ipairs({ "ToggleAllBags", "ToggleBackpack", "ToggleBag", "ToggleBackpack_Combined" }) do
       if type(_G[fnName]) == "function" then
         hooksecurefunc(fnName, directToggleOnly)
       end
@@ -980,6 +1010,14 @@ function Panel:UpdateInspector(rec)
   ins.loc:SetText(string.format("%s · #%d", rec.bagName or "", rec.slot or 0))
 end
 
+local function registerSpecialFrame(name)
+  if type(_G.UISpecialFrames) ~= "table" or type(name) ~= "string" or name == "" then return end
+  for _, existing in ipairs(_G.UISpecialFrames) do
+    if existing == name then return end
+  end
+  table.insert(_G.UISpecialFrames, name)
+end
+
 function Panel:BuildItemMenu(host)
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
@@ -989,8 +1027,9 @@ function Panel:BuildItemMenu(host)
   catcher:Hide()
   catcher:SetScript("OnClick", function() Panel:CloseItemMenu() end)
 
-  local okP, pop = pcall(CreateFrame, "Frame", nil, host, "BackdropTemplate")
-  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, host) end
+  local okP, pop = pcall(CreateFrame, "Frame", "PadBagItemMenu", host, "BackdropTemplate")
+  if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", "PadBagItemMenu", host) end
+  registerSpecialFrame("PadBagItemMenu")
   pop:SetFrameStrata("HIGH")
   pop:SetFrameLevel((host:GetFrameLevel() or 20) + 40)
   pop:SetSize(244, 214)
@@ -1477,6 +1516,17 @@ local function buildBagsHero(heroPane, topBar)
 
     s.pbBadge = setShadow(ns.Fonts:String(skin, "OVERLAY", "NormalSmall"))
     s.pbBadge:SetPoint("TOPRIGHT", -2, -2)
+
+    -- Dedicated non-interactive overlay host above pbSkin for external item badges (e.g. DoesItDie Plus / UsefulPlatesAndTooltips)
+    local overlayHost = CreateFrame("Frame", nil, skin)
+    overlayHost:SetAllPoints(skin)
+    overlayHost:EnableMouse(false)
+    if type(overlayHost.SetFixedFrameStrata) == "function" then pcall(overlayHost.SetFixedFrameStrata, overlayHost, false) end
+    if type(overlayHost.SetFixedFrameLevel) == "function" then pcall(overlayHost.SetFixedFrameLevel, overlayHost, false) end
+    pcall(overlayHost.SetFrameStrata, overlayHost, baseStrata)
+    pcall(overlayHost.SetFrameLevel, overlayHost, slotLvl + 3)
+    overlayHost:Show()
+    s.pbOverlayHost = overlayHost
 
     s.pbLiveSlot = true
     s.pbPadFocus = false
@@ -1965,6 +2015,16 @@ function Panel:SyncSlotLayers()
       if not skin:IsShown() then skin:Show() end
       skin:SetAlpha(1)
     end
+    local ov = s.pbOverlayHost
+    if ov then
+      if type(ov.GetFrameStrata) == "function" and ov:GetFrameStrata() ~= baseStrata then
+        pcall(ov.SetFrameStrata, ov, baseStrata)
+      end
+      if type(ov.GetFrameLevel) == "function" and (ov:GetFrameLevel() or 0) ~= (skinLvl + 2) then
+        pcall(ov.SetFrameLevel, ov, skinLvl + 2)
+      end
+      if not ov:IsShown() then ov:Show() end
+    end
   end
   if self.focusGlow then
     local gLvl = skinLvl + 6
@@ -2117,6 +2177,7 @@ function Panel:LayoutPanes(displayEntries, groups)
         s.pbDimmed = true
         s.pbPadFocus = false
         s:Hide()
+        self:UpdateSlotOverlays(s, nil)
       end
       ui.slots = {}
 
@@ -2438,52 +2499,9 @@ function Panel:Create()
   prompt.text:SetPoint("CENTER", 0, 0)
   self.promptBar = prompt
 
-  -- Out-of-combat Keyboard handler (Escape unwind, Ctrl+F focus search, Alt+1..3 tabs — never steals WASD or 1..9)
-  if type(f.EnableKeyboard) == "function" then
-    f:SetScript("OnKeyDown", function(selfFrame, key)
-      if ns.Compat.InCombat() then return end
-      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
-      if typing then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-        return
-      end
-      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
-      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
-      if key == "ESCAPE" then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        if Panel.itemMenu and Panel.itemMenu:IsShown() then
-          Panel:CloseItemMenu()
-        elseif type(CursorHasItem) == "function" and CursorHasItem() then
-          if type(ClearCursor) == "function" then pcall(ClearCursor) end
-          Panel:RequestRefresh()
-        elseif ns.Engine:IsRunning() then
-          ns.Engine:Stop(true)
-        elseif Panel.activeTab == "alts" and Panel.selectedAlt then
-          Panel.selectedAlt = nil
-          Panel:Refresh()
-        else
-          Panel:Close()
-        end
-      elseif ctrl and key == "F" then
-        if Panel.activeTab == "bags" and Panel.bagsUI and Panel.bagsUI.searchEdit then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          Panel.bagsUI.searchEdit:SetFocus()
-        elseif Panel.activeTab == "alts" and Panel.selectedAlt and Panel.altsUI and Panel.altsUI.altSearchEdit then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-          Panel.altsUI.altSearchEdit:SetFocus()
-        elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-        end
-      elseif alt and (key == "1" or key == "2" or key == "3") then
-        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
-        local tabMap = { ["1"] = "bags", ["2"] = "alts", ["3"] = "settings" }
-        Panel:SelectTab(tabMap[key])
-        ns.Compat.PlaySound("click")
-      elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
-        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
-      end
-    end)
-  end
+  -- Use Blizzard's UISpecialFrames for Escape closing instead of EnableKeyboard(true),
+  -- so WASD movement, action keys, and closing bags (B / Esc / X) are NEVER blocked in combat.
+  registerSpecialFrame("PadBagPanel")
 
   f:HookScript("OnMouseDown", function()
     Panel:FocusSelf()
@@ -2509,10 +2527,6 @@ function Panel:Create()
 
   f:SetScript("OnShow", function()
     f.pbPadActive = not Panel.companionFocus
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, true)
-      if type(f.SetPropagateKeyboardInput) == "function" then pcall(f.SetPropagateKeyboardInput, f, true) end
-    end
     Panel:ApplySettings()
     Panel:Refresh()
     if type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.SyncDock) == "function" then
@@ -2538,6 +2552,7 @@ function Panel:Create()
   f:SetScript("OnHide", function()
     f.pbPadActive = false
     Panel.companionFocus = false
+    Panel.autoReasons = {}
     if Panel.compReturnCatcher and Panel.compReturnCatcher:IsShown() then
       if not ns.Compat.InCombat() and type(Panel.compReturnCatcher.EnableGamePadButton) == "function" then
         pcall(Panel.compReturnCatcher.EnableGamePadButton, Panel.compReturnCatcher, false)
@@ -2545,9 +2560,6 @@ function Panel:Create()
       Panel.compReturnCatcher:Hide()
     end
     Panel:CloseItemMenu()
-    if not ns.Compat.InCombat() and type(f.EnableKeyboard) == "function" then
-      pcall(f.EnableKeyboard, f, false)
-    end
     if ns.Gamepad.selectedHost == f then ns.Gamepad:ClearSelection() end
     ns.Gamepad:SyncFramePad()
     if type(_G.PadBankAPI) == "table" then
@@ -2963,7 +2975,7 @@ function Panel:UpdateTrayText()
     self.tray.status:SetTextColor(0.68, 0.94, 0.70)
   else
     if not ns.Compat.ShouldShowGamepadHints() then
-      self.tray.status:SetText("Ctrl+F · Mid-Click Menu")
+      self.tray.status:SetText("Mid-Click / Alt+Right-Click Menu")
     else
       self.tray.status:SetText("")
     end
@@ -3163,6 +3175,7 @@ function Panel:Refresh()
           end
         end
         s:SetAlpha(1.0)
+        self:UpdateSlotOverlays(s, (not rec.empty) and rec or nil)
       end
     end
 
@@ -3378,6 +3391,58 @@ function Panel:Refresh()
   end
 end
 
+function Panel:RegisterItemOverlay(id, callback)
+  if type(id) ~= "string" or id == "" or type(callback) ~= "function" then return false end
+  self.itemOverlays = self.itemOverlays or {}
+  self.itemOverlays[id] = callback
+  if self.frame and self.frame:IsShown() and self.activeTab == "bags" then
+    self:RefreshItemOverlays()
+  end
+  return true
+end
+
+function Panel:UnregisterItemOverlay(id)
+  if type(id) ~= "string" or not self.itemOverlays then return end
+  local cb = self.itemOverlays[id]
+  self.itemOverlays[id] = nil
+  if type(cb) == "function" and self.bagsUI and self.bagsUI.allSlots then
+    for _, s in ipairs(self.bagsUI.allSlots) do
+      pcall(cb, s, nil)
+    end
+  end
+end
+
+function Panel:UpdateSlotOverlays(slotBtn, rec)
+  if not self.itemOverlays or next(self.itemOverlays) == nil or not slotBtn then return end
+  local data = nil
+  if rec and not rec.empty then
+    data = {
+      bag = rec.bag,
+      slot = rec.slot,
+      itemID = rec.itemID,
+      itemLink = rec.link,
+      count = rec.count,
+      quality = rec.quality,
+      host = slotBtn.pbOverlayHost or slotBtn.pbSkin or slotBtn,
+    }
+  end
+  for _, cb in pairs(self.itemOverlays) do
+    if type(cb) == "function" then
+      pcall(cb, slotBtn, data)
+    end
+  end
+end
+
+function Panel:RefreshItemOverlays()
+  if not (self.itemOverlays and next(self.itemOverlays) ~= nil) then return end
+  if not (self.bagsUI and self.bagsUI.slots) then return end
+  if not (self.frame and self.frame:IsShown() and self.activeTab == "bags") then return end
+  for _, s in ipairs(self.bagsUI.slots) do
+    local rec = s.pbRec
+    self:UpdateSlotOverlays(s, (rec and not rec.empty) and rec or nil)
+  end
+end
+
 function Panel:Relocalize()
   if self.frame then self:Refresh() end
 end
@@ -3425,7 +3490,10 @@ function Panel:Hide()
   self.pendingHideAfterCombat = false
   self:CloseItemMenu()
   if self.frame and self.frame:IsShown() then
-    self.frame:Hide()
+    pcall(self.frame.Hide, self.frame)
+    if self.frame:IsShown() and ns.Compat.InCombat() then
+      self.pendingHideAfterCombat = true
+    end
   end
 end
 
@@ -3446,6 +3514,7 @@ function Panel:Toggle()
 end
 
 function Panel:OpenAuto(reason)
+  self.lastAutoAt = GetTime()
   local yieldPad = ns.Compat.IsGamepadMode() and (reason == "merchant" or reason == "bank" or reason == "trade" or reason == "ah")
   if self.frame and self.frame:IsShown() then
     self:ApplyPosition()
@@ -3463,7 +3532,22 @@ function Panel:CloseAuto(reason)
   if not self.autoReasons[reason] then return end
   self.autoReasons[reason] = nil
   if next(self.autoReasons) == nil then
+    self.lastAutoAt = GetTime()
     self:Close()
+  end
+end
+
+function Panel:OnEnterCombat()
+  if type(GetCurrentKeyBoardFocus) == "function" then
+    local focus = GetCurrentKeyBoardFocus()
+    if focus and ((self.bagsUI and focus == self.bagsUI.searchEdit) or (self.altsUI and focus == self.altsUI.altSearchEdit)) then
+      if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
+    end
+  end
+  self:CloseItemMenu()
+  if self.frame and self.frame:IsShown() then
+    self:UpdateChrome()
+    self:UpdateTrayText()
   end
 end
 
@@ -3474,12 +3558,6 @@ function Panel:OnLeaveCombat()
   if self.pendingHideAfterCombat then
     self:Hide()
   elseif self.frame and self.frame:IsShown() then
-    if type(self.frame.EnableKeyboard) == "function" then
-      pcall(self.frame.EnableKeyboard, self.frame, true)
-      if type(self.frame.SetPropagateKeyboardInput) == "function" then
-        pcall(self.frame.SetPropagateKeyboardInput, self.frame, true)
-      end
-    end
     self:LayoutPanes()
     self:Refresh()
     ns.Gamepad:SyncFramePad()

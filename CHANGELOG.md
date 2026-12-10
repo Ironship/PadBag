@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.7
+
+- **Mouse & Keyboard Auto-Open Fix (Merchant / Bank / Mail / AH / Trade)**:
+  - Fixed PadBag immediately closing itself when opening a Vendor (or Bank/Mail/AH/Trade) in Mouse & Keyboard mode (with Gamepad Mode disabled): Blizzard's `MerchantFrame_OnShow` -> `OpenAllBags` -> `ToggleAllBags` / `ToggleBackpack_Combined` chain previously slipped past the shallow 6-frame `debugstack` filter and triggered `Panel:Toggle()`.
+  - Expanded `InstallBagHooks()` to inspect the full `debugstack(2)` across `ToggleAllBags`, `ToggleBackpack`, `ToggleBag`, and `ToggleBackpack_Combined`, added `PLAYER_INTERACTION_MANAGER_FRAME_SHOW` / `HIDE` listeners alongside legacy interaction events, and added an auto-open debounce guard.
+- **Combat WASD Movement & Bag Closing Fix**:
+  - Removed `EnableKeyboard(true)` / `OnKeyDown` keyboard interception from `PadBagPanel` and `PadBagSettingsWindow` so `WASD` movement, combat keybinds, and bag toggle (`B`) can never be swallowed when entering combat.
+  - Registered `PadBagItemMenu`, `PadBagPanel`, and `PadBagSettingsWindow` in Blizzard's `UISpecialFrames` so `Esc` closes them cleanly both out of combat and in combat, added `Panel:OnEnterCombat()` to clear search box focus on combat start, and fixed `Gamepad:SyncBridge()` to immediately hide gamepad catchers on combat lockdown.
+- **DoesItDie Plus (`UsefulPlatesAndTooltips`) Upgrade Arrows Compatibility**:
+  - Added public `PadBagAPI.RegisterItemOverlay(id, callback)`, `UnregisterItemOverlay(id)`, and `RefreshItemOverlays()` hooks backed by a dedicated non-interactive `pbOverlayHost` layer above every bag slot icon so external addons (including `UsefulPlatesAndTooltips` / DoesItDie Plus `StatsInfo` upgrade arrows & spec badges) render crisply on top of PadBag slots.
+
 ## 0.1.6
 
 - **Bottom Stats Footer & Top-Bar Toolbar**:
