@@ -1704,7 +1704,7 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.title:SetTextColor(unpack(COLOR.ink))
 
   altView.slots = {}
-  for i = 1, 64 do -- dynamic responsive cached slots grid
+  for i = 1, 120 do -- dynamic responsive cached slots grid (full-width when no currencies!)
     local okS, s = pcall(CreateFrame, "Button", nil, altView, "BackdropTemplate")
     if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, altView) end
     s:SetSize(44, 44)
@@ -2097,22 +2097,37 @@ function Panel:LayoutPanes(displayEntries, groups)
     end
   else
     -- Dual-pane tabs (Alts / Settings) keep the EXACT SAME stable window size — zero jumping!
-    -- Alts tab uses a sleeker right pane (ALTS_RIGHT_W) and responsive columns so items never overflow.
-    local curRightW = (self.activeTab == "alts") and ALTS_RIGHT_W or RIGHT_PANE_W
+    -- On Alts tab, hide the Currencies pane completely when there are no tracked currencies
+    -- and expand the left pane across the full window width for alt bags & character rows!
+    local isAlts = (self.activeTab == "alts")
+    local hasCurrs = isAlts and (self.hasCurrencies == true)
+    if self.rightOuter then
+      self.rightOuter:SetShown((not isAlts) or hasCurrs)
+    end
+    if self.altsRight then
+      self.altsRight:SetShown(isAlts and hasCurrs)
+    end
+    local curRightW = isAlts and (hasCurrs and ALTS_RIGHT_W or 0) or RIGHT_PANE_W
     if self.leftOuter then
       self.leftOuter:ClearAllPoints()
       self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -65)
-      self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + curRightW + 10), 44)
+      if curRightW > 0 then
+        self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + curRightW + 10), 44)
+      else
+        self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -10, 44)
+      end
     end
     if self.altsUI and self.altsUI.altView and self.altsLeft then
-      local lw = winW - 20 - ALTS_RIGHT_W - 10 - 14
+      local lw = (curRightW > 0) and (winW - 20 - curRightW - 10 - 14) or (winW - 20 - 14)
       local subGap = 4
-      local altCols = math.max(5, math.min(9, math.floor((lw + subGap) / (34 + subGap))))
+      local targetCell = (curRightW > 0) and 34 or 36
+      local maxCols = (curRightW > 0) and 9 or 16
+      local altCols = math.max(5, math.min(maxCols, math.floor((lw + subGap) / (targetCell + subGap))))
       local subSlot = math.max(26, math.min(40, math.floor((lw - subGap * (altCols - 1)) / altCols)))
       local totalW = subSlot * altCols + subGap * (altCols - 1)
       local startX = math.max(0, math.floor((lw - totalW) / 2))
       local availH = math.max(160, winH - 125 - 14 - 46 - 28)
-      local altRows = math.max(4, math.min(8, math.floor((availH + subGap) / (subSlot + subGap))))
+      local altRows = math.max(4, math.min(10, math.floor((availH + subGap) / (subSlot + subGap))))
       local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
       self.altSlotsPerPage = perPage
       for i, s in ipairs(self.altsUI.altView.slots) do
@@ -2484,11 +2499,13 @@ function Panel:SelectTab(tab)
   self.activeTab = tab
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
   local isHero = (tab == "bags")
+  local hasCurrs = (tab == "alts") and (#(ns.Compat.GetCurrencies()) > 0) or false
+  if tab == "alts" then self.hasCurrencies = hasCurrs end
   if self.heroOuter then self.heroOuter:SetShown(isHero) end
   if self.leftOuter then self.leftOuter:SetShown(not isHero) end
-  if self.rightOuter then self.rightOuter:SetShown(not isHero) end
+  if self.rightOuter then self.rightOuter:SetShown((not isHero) and (tab ~= "alts" or hasCurrs)) end
   if self.altsLeft then self.altsLeft:SetShown(tab == "alts") end
-  if self.altsRight then self.altsRight:SetShown(tab == "alts") end
+  if self.altsRight then self.altsRight:SetShown(tab == "alts" and hasCurrs) end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
   if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
   self:LayoutPanes()
@@ -3074,6 +3091,15 @@ function Panel:Refresh()
       self:UpdateInspector(self.inspectedItem)
     end
   elseif tab == "alts" then
+    local currs = ns.Compat.GetCurrencies()
+    local hasCurrs = (#currs > 0)
+    if self.hasCurrencies ~= hasCurrs then
+      self.hasCurrencies = hasCurrs
+      self:LayoutPanes()
+    end
+    if self.rightOuter then self.rightOuter:SetShown(hasCurrs) end
+    if self.altsRight then self.altsRight:SetShown(hasCurrs) end
+
     local ui = self.altsUI
     local viewingAlt = self.selectedAlt ~= nil
     ui.charListBox:SetShown(not viewingAlt)
@@ -3144,31 +3170,32 @@ function Panel:Refresh()
       ui.altView.pager.label:SetText(ns.L("pageLabel", self.altPageNum, maxP, #list))
     end
 
-    -- Right Pane: Live Currencies
-    local rp = self.altsRight
-    rp.head.label:SetText(ns.L("secCurrencies"))
-    local currs = ns.Compat.GetCurrencies()
-    local maxCP = math.max(1, math.ceil(#currs / CURR_PER_PAGE))
-    if self.currPageNum > maxCP then self.currPageNum = maxCP end
-    local cStart = (self.currPageNum - 1) * CURR_PER_PAGE
-    for i = 1, CURR_PER_PAGE do
-      local r = rp.rows[i]
-      local item = currs[cStart + i]
-      if item then
-        r.ico:SetTexture(item.icon)
-        r.name:SetText(item.name)
-        r.val:SetText(item.maxQuantity > 0 and (item.count .. "/" .. item.maxQuantity) or tostring(item.count))
-        r:Show()
-      else
-        r:Hide()
+    -- Right Pane: Live Currencies (hidden automatically when character has no tracked currencies)
+    if hasCurrs then
+      local rp = self.altsRight
+      rp.head.label:SetText(ns.L("secCurrencies"))
+      local maxCP = math.max(1, math.ceil(#currs / CURR_PER_PAGE))
+      if self.currPageNum > maxCP then self.currPageNum = maxCP end
+      local cStart = (self.currPageNum - 1) * CURR_PER_PAGE
+      for i = 1, CURR_PER_PAGE do
+        local r = rp.rows[i]
+        local item = currs[cStart + i]
+        if item then
+          r.ico:SetTexture(item.icon)
+          r.name:SetText(item.name)
+          r.val:SetText(item.maxQuantity > 0 and (item.count .. "/" .. item.maxQuantity) or tostring(item.count))
+          r:Show()
+        else
+          r:Hide()
+        end
       end
+      rp.emptyText:SetText(ns.L("currEmpty"))
+      rp.emptyText:SetShown(#currs == 0)
+      rp.pager:SetShown(maxCP > 1)
+      rp.pager.prevBtn:SetEnabled(self.currPageNum > 1)
+      rp.pager.nextBtn:SetEnabled(self.currPageNum < maxCP)
+      rp.pager.label:SetText(string.format("%d / %d", self.currPageNum, maxCP))
     end
-    rp.emptyText:SetText(ns.L("currEmpty"))
-    rp.emptyText:SetShown(#currs == 0)
-    rp.pager:SetShown(maxCP > 1)
-    rp.pager.prevBtn:SetEnabled(self.currPageNum > 1)
-    rp.pager.nextBtn:SetEnabled(self.currPageNum < maxCP)
-    rp.pager.label:SetText(string.format("%d / %d", self.currPageNum, maxCP))
   end
 
   self:UpdateChrome()

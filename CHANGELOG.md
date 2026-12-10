@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- **Full-Width Alts View When No Currencies**:
+  - Automatically hides the empty **Currencies** side panel on the Alts tab when a character has no tracked currencies (e.g. Classic Era / WoW Forever) and expands the character list and alt bag viewer across the full window width (up to 13+ columns / 120 slots per page) with zero window size change.
+  - Restores the dual-pane split automatically whenever tracked currencies are present.
+
 ## 0.1.2
 
 - **Disenchant / Loot Window & Modal Stacking Fix**:
