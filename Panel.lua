@@ -880,9 +880,10 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
-  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
-    ns.Gamepad:ClearSelection()
-    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
+  if ns.Gamepad and ns.Gamepad.SyncSelection then
+    local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
+    local ok = ns.Gamepad:SyncSelection()
+    if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
       self:SelectInitialNode()
     end
   end
@@ -1754,8 +1755,9 @@ local function buildAltsPanes(leftPane, rightPane)
     Panel.altPageNum = 1
     Panel:Refresh()
   end)
-  sBox:SetPoint("LEFT", altView.backBtn, "RIGHT", 6, 0)
-  sBox:SetPoint("TOPRIGHT", 0, 0)
+  sBox:SetHeight(22)
+  sBox:SetPoint("TOPLEFT", altView.backBtn, "TOPRIGHT", 6, 0)
+  sBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
   ui.altSearchEdit = sEdit
 
   altView.title = ns.Fonts:String(altView, "OVERLAY", "NormalSmall")
@@ -2050,6 +2052,9 @@ function Panel:LayoutPanes(displayEntries, groups)
   local innerW = winW - 36
 
   self.frame:SetSize(winW, winH)
+  if self.focusGlow and type(self.focusGlow.OnBackdropSizeChanged) == "function" then
+    pcall(self.focusGlow.OnBackdropSizeChanged, self.focusGlow)
+  end
 
   if self.activeTab == "bags" then
     -- Single-row Icon Toolbar layout (right-to-left utilities -> category icon pills -> flex search box!)
@@ -2083,12 +2088,14 @@ function Panel:LayoutPanes(displayEntries, groups)
       catAnchor = b
     end
 
+    local rightOffset = -5
     if showPad and ui.ltGlyph then
       ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 16))
       ui.ltGlyph:ClearAllPoints()
       ui.ltGlyph:SetPoint("RIGHT", catAnchor, "LEFT", -4, 0)
       ui.ltGlyph:Show()
-      catAnchor = ui.ltGlyph
+      local gw = math.max(18, math.ceil((ui.ltGlyph:GetStringWidth() or 18)))
+      rightOffset = -(gw + 9)
     elseif ui.ltGlyph then
       ui.ltGlyph:Hide()
     end
@@ -2096,7 +2103,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     ui.searchBox:ClearAllPoints()
     ui.searchBox:SetHeight(24)
     ui.searchBox:SetPoint("TOPLEFT", self.bagsHero, "TOPLEFT", 0, 0)
-    ui.searchBox:SetPoint("RIGHT", catAnchor, "LEFT", -5, 0)
+    ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
 
     -- Position permanent per-(bag,slot) buttons cleanly (ZERO reparenting, ZERO holes!)
     if type(displayEntries) == "table" then
@@ -3323,9 +3330,10 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
-  if ns.Gamepad.selectedNode and ns.Gamepad.selectedHost == self.frame and not ns.Gamepad.selectedNode:IsVisible() then
-    ns.Gamepad:ClearSelection()
-    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
+  if ns.Gamepad and ns.Gamepad.SyncSelection then
+    local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
+    local ok = ns.Gamepad:SyncSelection()
+    if hadSel and not ok and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and self.frame.pbPadActive ~= false and not self.companionFocus then
       self:SelectInitialNode()
     end
   end

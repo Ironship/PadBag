@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- **Pixel-Exact Rounded Selection Highlight & Search Anchor Fix**:
+  - Replaced `BackdropTemplate` (`UI-Tooltip-Border`) on the gamepad selection cursor with a pure GPU-anchored `2px` rounded golden frame (`+2px` hug, `3px` smooth rounded corner bevels, subtle amber outer glow) so every item slot, toolbar icon, search bar, and settings row is highlighted at its exact real dimensions with zero `BackdropTemplate` size glitches or bleed into neighbor slots.
+  - Fixed `searchBox` toolbar & Alts search anchors (`TOPLEFT` + `TOPRIGHT`, eliminating vertical squashing next to the `R-Stick` glyph), refreshed `focusGlow` on window resize, and added live `Gamepad:SyncSelection()` re-anchoring after every layout/refresh pass.
+
 ## 0.1.4
 
 - **Automatic Gamepad vs Keyboard/Mouse Mode Detection**:
