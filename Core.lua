@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.3"
+ns.VERSION = "0.1.4"
 
 local DEFAULTS = {
   enabled = true,
@@ -477,7 +477,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
-    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:Refresh() end
+    if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
+      ns.Compat.SetLiveGamepadActive(arg1)
+    end
+    if ns.Panel and ns.Panel.OnInputModeChanged then
+      ns.Panel:OnInputModeChanged()
+    elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:Refresh()
+    end
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
     return
   end

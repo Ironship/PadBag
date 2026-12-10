@@ -56,6 +56,14 @@ end
 -- Gamepad Mode & Native Controller Glyphs
 ------------------------------------------------------------------------
 
+Compat.livePadActive = nil
+
+function Compat.SetLiveGamepadActive(active)
+  if active == true or active == false then
+    Compat.livePadActive = active
+  end
+end
+
 function Compat.IsGamepadMode()
   if type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function"
       and type(Enum) == "table" and type(Enum.InputDeviceInterfaceType) == "table" then
@@ -64,9 +72,18 @@ function Compat.IsGamepadMode()
       return style == Enum.InputDeviceInterfaceType.Gamepad
     end
   end
+  if type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function" then
+    local ok, uiPad = pcall(InputUtil.IsGamepadUIEnabled)
+    if ok and type(uiPad) == "boolean" then
+      return uiPad
+    end
+  end
   if ConsolePort and type(ConsolePort.IsCursorActive) == "function" then
     local ok, active = pcall(ConsolePort.IsCursorActive, ConsolePort)
     if ok and active then return true end
+  end
+  if Compat.livePadActive ~= nil then
+    return Compat.livePadActive == true
   end
   if type(C_GamePad) == "table" and type(C_GamePad.IsEnabled) == "function" then
     local ok, enabled = pcall(C_GamePad.IsEnabled)
@@ -75,8 +92,9 @@ function Compat.IsGamepadMode()
         local ok2, fl = pcall(IsGamePadFreelookEnabled)
         if ok2 and fl then return true end
       end
-      if type(GetCVarBool) == "function" and GetCVarBool("GamePadEnable") then
-        return true
+      if type(IsGamePadCursorControlEnabled) == "function" then
+        local ok3, cur = pcall(IsGamePadCursorControlEnabled)
+        if ok3 and cur then return true end
       end
     end
   end

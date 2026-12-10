@@ -145,6 +145,11 @@ local function makeWoWButton(parent, width, height, text, onClick)
     if self.pbTip then
       Panel.hoverTip = self.pbTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:HookScript("OnLeave", function(self)
@@ -152,6 +157,7 @@ local function makeWoWButton(parent, width, height, text, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbTip then GameTooltip:Hide() end
   end)
   return btn
 end
@@ -330,6 +336,11 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
     if self.pbTip then
       Panel.hoverTip = self.pbTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:SetScript("OnLeave", function(self)
@@ -341,6 +352,7 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
   return btn
@@ -372,6 +384,11 @@ local function makeQuietToolBtn(parent, width, height, onClick)
     if self.pbTip then
       Panel.hoverTip = self.pbTip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() then
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(self.pbTip, 1, 0.85, 0.30, 1, true)
+        GameTooltip:Show()
+      end
     end
   end)
   btn:SetScript("OnLeave", function(self)
@@ -383,6 +400,7 @@ local function makeQuietToolBtn(parent, width, height, onClick)
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
     end
+    if GameTooltip and self.pbTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
   return btn
@@ -1232,8 +1250,14 @@ local function buildBagsHero(heroPane)
       Panel:Refresh()
     end)
     b:SetScript("OnEnter", function(selfBtn)
-      Panel.hoverTip = ns.L(selfBtn.pbLabelKey)
+      local tip = ns.L(selfBtn.pbLabelKey)
+      Panel.hoverTip = tip
       Panel:UpdateTrayText()
+      if GameTooltip and not ns.Compat.IsGamepadMode() and tip then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:SetText(tip, 1, 0.85, 0.30)
+        GameTooltip:Show()
+      end
       if type(selfBtn.SetBackdropBorderColor) == "function" and Panel.filterCat ~= selfBtn.pbCatKey then
         selfBtn:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
       end
@@ -1243,6 +1267,7 @@ local function buildBagsHero(heroPane)
         Panel.hoverTip = nil
         Panel:UpdateTrayText()
       end
+      if GameTooltip then GameTooltip:Hide() end
       if type(selfBtn.SetBackdropBorderColor) == "function" then
         local active = (Panel.filterCat == selfBtn.pbCatKey)
         selfBtn:SetBackdropBorderColor(unpack(active and COLOR.hotBd or COLOR.rowBd))
@@ -1380,7 +1405,7 @@ local function buildBagsHero(heroPane)
     s.pbNativeContainer = nativeContainer
     if type(s.SetID) == "function" then s:SetID(slotIdx) end
     s:SetSize(38, 38)
-    s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    s:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
     s:RegisterForDrag("LeftButton")
 
     if nativeContainer then
@@ -1464,7 +1489,13 @@ local function buildBagsHero(heroPane)
         s:HookScript("OnClick", function(selfBtn, mouseBtn)
           if selfBtn.pbBag == nil or selfBtn.pbSlot == nil then return end
           local rec = selfBtn.pbRec
-          if mouseBtn == "LeftButton" and rec and not rec.empty and type(IsAltKeyDown) == "function" and IsAltKeyDown() and not ns.Compat.InCombat() then
+          local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
+          if (mouseBtn == "MiddleButton" or (mouseBtn == "RightButton" and altHeld))
+              and rec and not rec.empty and not ns.Compat.InCombat() then
+            Panel:OpenItemMenu(rec, selfBtn)
+            return
+          end
+          if mouseBtn == "LeftButton" and rec and not rec.empty and altHeld and not ns.Compat.InCombat() then
             if type(ClearCursor) == "function" then pcall(ClearCursor) end
             ns.Engine:ContextTransfer(rec.bag, rec.slot)
           end
@@ -1487,8 +1518,27 @@ local function buildBagsHero(heroPane)
       s:SetScript("OnClick", function(selfBtn, mouseBtn)
         if selfBtn.pbBag == nil or selfBtn.pbSlot == nil then return end
         local rec = selfBtn.pbRec
+        local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
+        if (mouseBtn == "MiddleButton" or (mouseBtn == "RightButton" and altHeld))
+            and rec and not rec.empty and not ns.Compat.InCombat() then
+          Panel:OpenItemMenu(rec, selfBtn)
+          return
+        end
         if mouseBtn == "LeftButton" then
-          if rec and not rec.empty and type(IsAltKeyDown) == "function" and IsAltKeyDown() and not ns.Compat.InCombat() then
+          if rec and not rec.empty and not ns.Compat.IsGamepadMode() and type(IsControlKeyDown) == "function" and IsControlKeyDown() and rec.link and type(DressUpItemLink) == "function" then
+            pcall(DressUpItemLink, rec.link)
+            return
+          end
+          if rec and not rec.empty and not ns.Compat.IsGamepadMode() and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() and rec.link then
+            local box = type(ChatEdit_GetActiveWindow) == "function" and ChatEdit_GetActiveWindow() or nil
+            if box and type(box.Insert) == "function" then
+              pcall(box.Insert, box, rec.link)
+              return
+            elseif type(ChatEdit_InsertLink) == "function" and pcall(ChatEdit_InsertLink, rec.link) then
+              return
+            end
+          end
+          if rec and not rec.empty and altHeld and not ns.Compat.InCombat() then
             if ns.Engine:ContextTransfer(rec.bag, rec.slot) then
               Panel:RequestRefresh()
               return
@@ -1585,13 +1635,21 @@ local function buildBagsHero(heroPane)
     end)
     b:SetScript("OnEnter", function(selfBtn)
       if selfBtn.pbMeta then
-        Panel.hoverTip = string.format("%s (%d / %d %s)", selfBtn.pbMeta.name, selfBtn.pbMeta.free, selfBtn.pbMeta.slots, ns.L("lblFree"))
+        local tip = string.format("%s (%d / %d %s)", selfBtn.pbMeta.name, selfBtn.pbMeta.free, selfBtn.pbMeta.slots, ns.L("lblFree"))
+        Panel.hoverTip = tip
         Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+          GameTooltip:SetText(selfBtn.pbMeta.name, 1, 0.85, 0.30)
+          GameTooltip:AddLine(string.format("%d / %d %s", selfBtn.pbMeta.free, selfBtn.pbMeta.slots, ns.L("lblFree")), 0.90, 0.88, 0.80)
+          GameTooltip:Show()
+        end
       end
     end)
     b:SetScript("OnLeave", function()
       Panel.hoverTip = nil
       Panel:UpdateTrayText()
+      if GameTooltip then GameTooltip:Hide() end
     end)
     b:Hide()
     ui.bagBtns[i] = b
@@ -1673,6 +1731,11 @@ local function buildAltsPanes(leftPane, rightPane)
   -- Inline Alt Cached Bag Viewer
   local altView = CreateFrame("Frame", nil, leftPane)
   altView:SetAllPoints(leftPane)
+  altView:EnableMouseWheel(true)
+  altView:SetScript("OnMouseWheel", function(_, delta)
+    Panel.altPageNum = math.max(1, (Panel.altPageNum or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   altView:Hide()
   ui.altView = altView
 
@@ -1755,6 +1818,11 @@ local function buildAltsPanes(leftPane, rightPane)
   altView.pager = apager
 
   -- RIGHT: Currencies List
+  rightPane:EnableMouseWheel(true)
+  rightPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.currPageNum = math.max(1, (Panel.currPageNum or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   rightPane.head = makeSection(rightPane, ns.L("secCurrencies"))
   rightPane.head:SetPoint("TOPLEFT", 0, 0)
   rightPane.head:SetPoint("TOPRIGHT", 0, 0)
@@ -2349,15 +2417,18 @@ function Panel:Create()
   prompt.text:SetPoint("CENTER", 0, 0)
   self.promptBar = prompt
 
-  -- Escape key handler
+  -- Out-of-combat Keyboard handler (Escape unwind, Ctrl+F focus search, Alt+1..3 tabs — never steals WASD or 1..9)
   if type(f.EnableKeyboard) == "function" then
     f:SetScript("OnKeyDown", function(selfFrame, key)
       if ns.Compat.InCombat() then return end
+      local typing = type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil
+      if typing then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
+        return
+      end
+      local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
+      local alt = type(IsAltKeyDown) == "function" and IsAltKeyDown()
       if key == "ESCAPE" then
-        if type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() then
-          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true) end
-          return
-        end
         if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
         if Panel.itemMenu and Panel.itemMenu:IsShown() then
           Panel:CloseItemMenu()
@@ -2372,6 +2443,21 @@ function Panel:Create()
         else
           Panel:Close()
         end
+      elseif ctrl and key == "F" then
+        if Panel.activeTab == "bags" and Panel.bagsUI and Panel.bagsUI.searchEdit then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          Panel.bagsUI.searchEdit:SetFocus()
+        elseif Panel.activeTab == "alts" and Panel.selectedAlt and Panel.altsUI and Panel.altsUI.altSearchEdit then
+          if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+          Panel.altsUI.altSearchEdit:SetFocus()
+        elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
+          pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
+        end
+      elseif alt and (key == "1" or key == "2" or key == "3") then
+        if type(selfFrame.SetPropagateKeyboardInput) == "function" then pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, false) end
+        local tabMap = { ["1"] = "bags", ["2"] = "alts", ["3"] = "settings" }
+        Panel:SelectTab(tabMap[key])
+        ns.Compat.PlaySound("click")
       elseif type(selfFrame.SetPropagateKeyboardInput) == "function" then
         pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
       end
@@ -2722,6 +2808,38 @@ local function paintSideTab(btn, active, baseY)
   end
 end
 
+function Panel:OnInputModeChanged()
+  if not self.frame then return end
+  local isPad = ns.Compat.IsGamepadMode()
+  if not isPad then
+    if self.companionFocus then
+      self.companionFocus = false
+      if self.compReturnCatcher and self.compReturnCatcher:IsShown() then
+        if not ns.Compat.InCombat() and type(self.compReturnCatcher.EnableGamePadButton) == "function" then
+          pcall(self.compReturnCatcher.EnableGamePadButton, self.compReturnCatcher, false)
+        end
+        self.compReturnCatcher:Hide()
+      end
+    end
+    self.frame.pbPadActive = true
+    if ns.Gamepad then
+      ns.Gamepad:ClearSelection()
+      ns.Gamepad:SyncFramePad()
+    end
+  else
+    if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
+  end
+  if self.frame:IsShown() then
+    self:Refresh()
+    if isPad and ns.Gamepad then
+      ns.Gamepad:SyncFramePad()
+      if self.frame.pbPadActive ~= false and not self.companionFocus then
+        self:SelectInitialNode()
+      end
+    end
+  end
+end
+
 function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
@@ -2733,7 +2851,7 @@ function Panel:UpdateChrome()
   ns.Fonts:ApplyTitle(self.frame)
 
   if self.focusGlow then
-    self.focusGlow:SetShown(showPad and not inCombat and self.frame.pbPadActive ~= false and not self.companionFocus)
+    self.focusGlow:SetShown(ns.Compat.IsGamepadMode() and not inCombat and self.frame.pbPadActive ~= false and not self.companionFocus)
   end
   if type(self.frame.CloseButton) == "table" then
     self.frame.CloseButton:SetShown((not ns.Compat.IsGamepadMode()) or inCombat)
@@ -2807,7 +2925,11 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(eng.lastSummary)
     self.tray.status:SetTextColor(0.68, 0.94, 0.70)
   else
-    self.tray.status:SetText(ns.L("statusReady"))
+    if not ns.Compat.ShouldShowGamepadHints() then
+      self.tray.status:SetText("Ctrl+F Search · Alt+1-3 Tabs · Mid-Click Menu · Esc Close")
+    else
+      self.tray.status:SetText(ns.L("statusReady"))
+    end
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
 end

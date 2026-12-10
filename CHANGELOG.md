@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- **Automatic Gamepad vs Keyboard/Mouse Mode Detection**:
+  - Fixed `Compat.IsGamepadMode()` false positives when `GamePadEnable` CVar is set while playing with mouse & keyboard; added `InputUtil.IsGamepadUIEnabled` and live `GAME_PAD_ACTIVE_CHANGED` / `INPUT_DEVICE_INTERFACE_TRANSITION` switching (`Panel:OnInputModeChanged`) to immediately toggle controller chrome, focus glow, companion yield state, and `[X]` close button.
+- **Keyboard & Mouse UX Polish**:
+  - Added `Ctrl+F` search focus (Bags & Alts), safe `Alt+1..3` tab switching (never steals `WASD` or `1..9` action bars), **Middle-Click** (or `Alt+Right-Click`) on any item slot to open the Item Actions popup, mouse-wheel paging on Alts & Currencies, native `GameTooltip` hover popups on all toolbar/category/bag icon buttons, and contextual MKB hints in the status tray.
+
 ## 0.1.3
 
 - **Full-Width Alts View When No Currencies**:

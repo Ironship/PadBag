@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Pad Suite — Gamepad vs Keyboard/Mouse Dual-Mode Mock</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+    color: var(--foreground, #ece8df);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .wrap { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+
+  .controls {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    background: var(--card, #1c1917); border: 1px solid var(--border, #332c24);
+    border-radius: var(--radius, 8px); padding: 10px 12px;
+  }
+  .seg { display: inline-flex; gap: 4px; background: var(--secondary, #12100e); padding: 3px; border-radius: 6px; border: 1px solid var(--border, #332c24); }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted-foreground, #a89f91);
+    padding: 5px 10px; border-radius: 5px; font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background .12s, color .12s;
+  }
+  .seg button.active { background: var(--primary, #d4a63a); color: #16120c; }
+  .mode-pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600;
+    padding: 4px 9px; border-radius: 99px; border: 1px solid var(--border, #3a3126);
+    background: var(--secondary, #161310); color: var(--foreground, #f1eadc);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.pad { background: #f2c94c; }
+  .dot.mkb { background: #4ade80; }
+
+  /* Simulated WoW Addon Stage */
+  .stage {
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    padding: 14px 12px 14px 48px;
+    background: radial-gradient(circle at 50% 25%, #272017 0%, #14100b 100%);
+    border: 1px solid var(--border, #3a3126); border-radius: var(--radius, 8px);
+  }
+
+  .wow-win {
+    position: relative; width: 100%; max-width: 616px;
+    background: linear-gradient(180deg, #272018 0%, #18130e 100%);
+    border: 2px solid #8a6c39; border-radius: 6px;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.65);
+    padding: 0 9px 9px 9px;
+  }
+  .wow-win.pad-glow {
+    box-shadow: 0 0 0 2px rgba(246, 204, 72, 0.85), 0 0 16px rgba(246, 204, 72, 0.35), 0 10px 26px rgba(0,0,0,0.65);
+  }
+
+  /* Portrait & Title Bar */
+  .titlebar {
+    position: relative; height: 26px; display: flex; align-items: center; justify-content: center;
+    border-bottom: 1px solid #4a3a22; margin: 0 -9px 5px -9px;
+    background: linear-gradient(180deg, #35291a 0%, #1d160e 100%);
+    border-radius: 4px 4px 0 0;
+  }
+  .titlebar .title { color: #ffd24d; font-weight: 700; font-size: 12px; letter-spacing: 0.2px; }
+  .portrait {
+    position: absolute; left: -6px; top: -6px; width: 42px; height: 42px; border-radius: 50%;
+    border: 2.5px solid #c99d4b; background: radial-gradient(circle, #5b4322, #1f160c);
+    display: flex; align-items: center; justify-content: center; font-size: 19px; z-index: 4;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.7);
+  }
+  .close-x {
+    position: absolute; right: 5px; top: 3px; width: 20px; height: 20px; border-radius: 4px;
+    background: #6c1d18; border: 1px solid #b56c42; color: #ffe5c2; font-weight: 700; font-size: 11px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .close-x.hidden { display: none; }
+
+  /* Protruding Baganator-style Left Side Tabs */
+  .side-tabs {
+    position: absolute; left: -39px; top: 56px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  }
+  .bumper {
+    width: 34px; text-align: center; font-size: 9px; font-weight: 700; color: #f6e7c4;
+    background: #14110d; border: 1px solid #786239; border-radius: 4px; padding: 1px 0;
+  }
+  .bumper.hidden { display: none; }
+  .stab {
+    position: relative; width: 34px; height: 32px; border-radius: 5px 0 0 5px;
+    background: #1c1610; border: 1.5px solid #6b5431; border-right: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; cursor: pointer;
+    color: #c7baa0;
+  }
+  .stab.active {
+    width: 39px; background: #472e11; border-color: #f4ca44; color: #fff;
+    box-shadow: inset 3px 0 0 #ffd84d;
+  }
+  .stab .kbd-num {
+    position: absolute; left: 2px; top: 1px; font-size: 8px; font-weight: 700; color: #c7b48a;
+  }
+
+  /* Summary Bar */
+  .sumbar {
+    height: 24px; margin: 0 0 6px 34px; padding: 0 8px;
+    background: #120e0a; border: 1px solid #524026; border-radius: 3px;
+    display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #ece2cc;
+  }
+  .sumbar .green { color: #5ceb6b; font-weight: 600; }
+  .sumbar .gold { color: #ffd24d; font-weight: 600; }
+
+  /* Parchment Pane(s) */
+  .parchment {
+    background: linear-gradient(180deg, #d7b781 0%, #c8a267 100%);
+    border: 1px solid #4d391e; border-radius: 3px; padding: 7px; color: #2d1b08;
+    position: relative;
+  }
+  .dual { display: grid; gap: 8px; }
+  .dual.transfer { grid-template-columns: 1fr 206px; }
+  .dual.mail { grid-template-columns: 1fr 216px; }
+
+  /* Single-row Icon Toolbar */
+  .toolbar { display: flex; align-items: center; gap: 3px; margin-bottom: 6px; }
+  .search {
+    flex: 1; height: 22px; background: #16110c; border: 1px solid #69502d; border-radius: 3px;
+    color: #b4a790; font-size: 10.5px; padding: 0 7px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .search .kbd { font-size: 9px; color: #d8be85; background: #2a2117; border: 1px solid #594629; padding: 0 4px; border-radius: 3px; }
+  .tbtn {
+    position: relative; height: 22px; min-width: 24px; padding: 0 5px;
+    background: #2b2014; border: 1px solid #6b522c; border-radius: 3px;
+    color: #f4ebd8; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    cursor: pointer;
+  }
+  .tbtn.active { background: #523011; border-color: #f0a828; box-shadow: inset 0 -2px 0 #ffd84d; }
+  .tbtn.hot { background: #1d3a21; border-color: #4ade80; color: #b7f7c2; }
+  .rstick { font-size: 9px; font-weight: 700; color: #ffe7a3; background: #1e1810; border: 1px solid #755b31; border-radius: 99px; padding: 1px 5px; }
+  .rstick.hidden { display: none; }
+
+  /* MKB Hover Tooltip Preview */
+  .wow-tip {
+    position: absolute; z-index: 10; pointer-events: none;
+    background: rgba(14, 12, 10, 0.96); border: 1.5px solid #c5a14c; border-radius: 5px;
+    padding: 5px 8px; color: #f6efe0; font-size: 10.5px; max-width: 210px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.7);
+  }
+  .wow-tip .th { color: #ffd24d; font-weight: 700; margin-bottom: 2px; }
+  .wow-tip .ts { color: #c7bba4; font-size: 10px; }
+  .wow-tip.hidden { display: none; }
+
+  /* Item Slots & Sections */
+  .sec-head {
+    font-size: 10px; font-weight: 700; color: #3a230b; border-bottom: 1px solid rgba(74,47,18,0.45);
+    padding-bottom: 2px; margin: 4px 0 4px 0; display: flex; justify-content: space-between;
+  }
+  .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; margin-bottom: 5px; }
+  .grid.g8 { grid-template-columns: repeat(8, 1fr); }
+  .slot {
+    position: relative; aspect-ratio: 1; background: #18130d; border: 2px solid #7c633a; border-radius: 3px;
+    display: flex; align-items: center; justify-content: center; font-size: 14px;
+  }
+  .slot.uncommon { border-color: #2ee63a; }
+  .slot.rare { border-color: #369cff; }
+  .slot.empty { background: rgba(44, 30, 16, 0.35); border-color: rgba(88, 63, 33, 0.5); }
+  .slot .cnt { position: absolute; right: 2px; bottom: 0; font-size: 9px; font-weight: 700; color: #fff; text-shadow: 1px 1px 0 #000; }
+  .slot.pad-sel::after {
+    content: ""; position: absolute; inset: -4px; border: 2.5px solid #ffdd4d; border-radius: 6px;
+    box-shadow: 0 0 8px rgba(255, 218, 68, 0.75); pointer-events: none;
+  }
+  .slot.mkb-hov { border-color: #ffdd4d; box-shadow: inset 0 0 0 1px rgba(255,220,77,0.5); }
+
+  /* Compact 5x2 Profession Grid */
+  .pgrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 4px 0 5px 0; }
+  .ptile {
+    position: relative; height: 28px; background: #261c12; border: 1px solid #634d2c; border-radius: 3px;
+    display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff;
+  }
+  .ptile.has { background: #19301c; border-color: #48c958; }
+  .ptile.dim { opacity: 0.55; filter: grayscale(0.9); }
+  .ptile .cnt { position: absolute; right: 2px; bottom: 0; font-size: 9px; font-weight: 700; color: #6ef282; }
+
+  .cat4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 4px 0 6px 0; }
+  .cbtn {
+    height: 24px; background: #5a1814; border: 1px solid #9e5d33; border-radius: 3px;
+    color: #ffe7b8; font-size: 10.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 3px;
+  }
+
+  /* Mail Rows */
+  .mrow {
+    display: flex; align-items: center; gap: 7px; padding: 5px 7px; margin-bottom: 4px;
+    background: #2b2014; border: 1px solid #68502d; border-radius: 3px; color: #f6eedb; font-size: 11px;
+  }
+  .mrow.sel { border-color: #ffdd4d; background: #453118; box-shadow: 0 0 0 1px rgba(255,221,77,0.6); }
+  .mrow .mico { width: 24px; height: 24px; background: #16110b; border: 1px solid #8a6c3a; border-radius: 2px; display: flex; align-items: center; justify-content: center; }
+  .mrow .mmeta { flex: 1; min-width: 0; }
+  .mrow .mmeta div:first-child { font-weight: 700; color: #ffd966; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mrow .mmeta div:last-child { font-size: 10px; color: #cbbca1; }
+  .mrow .mright { text-align: right; font-size: 10px; color: #ffd24d; font-weight: 700; }
+
+  /* Footer Inspector + Status Tray */
+  .inspector {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: #1a130c; border: 1px solid #69502d; border-radius: 3px; padding: 5px 8px; color: #f3ead7; font-size: 10.5px;
+  }
+  .tray {
+    margin-top: 6px; height: 24px; padding: 0 8px; background: #110d09; border: 1px solid #524026; border-radius: 3px;
+    display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: #c4b79d;
+  }
+  .promptbar {
+    width: 100%; max-width: 616px; margin-top: 5px; height: 28px;
+    background: #100d0a; border: 1.5px solid #755b33; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center; gap: 14px;
+    font-size: 11px; color: #f4ecd9; font-weight: 600;
+  }
+  .promptbar.hidden { display: none; }
+  .gbtn {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 17px; height: 17px; border-radius: 50%; background: #2c2419; border: 1.5px solid #d4af48;
+    font-size: 9.5px; color: #ffe799; margin-right: 4px;
+  }
+
+  /* Matrix table */
+  .matrix {
+    background: var(--card, #1c1917); border: 1px solid var(--border, #332c24);
+    border-radius: var(--radius, 8px); padding: 10px 12px;
+  }
+  .matrix table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  .matrix th { text-align: left; color: var(--muted-foreground, #a89f91); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border, #332c24); }
+  .matrix td { padding: 5px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: top; }
+  .matrix tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600; font-family: var(--font-mono, monospace); background: var(--secondary, #29241e); border: 1px solid var(--border, #453a2d); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="controls">
+    <div class="seg" id="modeSeg">
+      <button data-mode="mkb" class="active">Keyboard &amp; Mouse</button>
+      <button data-mode="pad">Gamepad Mode</button>
+    </div>
+    <div class="seg" id="addonSeg">
+      <button data-addon="bag" class="active">PadBag</button>
+      <button data-addon="bank">PadBank</button>
+      <button data-addon="mail">PadMail</button>
+    </div>
+    <div class="mode-pill" id="modeBadge"><span class="dot mkb"></span> Auto: MKB Active</div>
+  </div>
+
+  <div class="stage">
+    <div class="wow-win" id="win">
+      <div class="portrait" id="portrait">🎒</div>
+      <div class="titlebar">
+        <span class="title" id="winTitle">PadBag — Inventory</span>
+        <div class="close-x" id="closeX" title="Close (Esc)">✕</div>
+      </div>
+
+      <div class="side-tabs" id="sideTabs"></div>
+
+      <div class="sumbar" id="sumbar"></div>
+
+      <div id="bodyArea"></div>
+
+      <div class="tray">
+        <span id="trayStatus">Ready</span>
+        <span style="display:inline-flex;gap:4px;">
+          <span class="tbtn" style="height:18px;font-size:10px;">📦</span>
+          <span class="tbtn" style="height:18px;font-size:10px;">⚙</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="promptbar hidden" id="promptBar"></div>
+  </div>
+
+  <div class="matrix">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:20%">Behavior</th>
+          <th style="width:40%">Gamepad Mode (auto-detected)</th>
+          <th style="width:40%">Keyboard &amp; Mouse Mode (auto-detected)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Chrome &amp; Focus</strong></td>
+          <td>Golden window glow, rounded slot focus cursor, <span class="badge">LB/RB</span> &amp; <span class="badge">R3</span> glyphs, flush bottom prompt bar, hidden <span class="badge">X</span> close.</td>
+          <td>Clean chrome: <span class="badge">X</span> close visible, no prompt bar/glow/glyphs, wider search bar, native <span class="badge">GameTooltip</span> on every icon button.</td>
+        </tr>
+        <tr>
+          <td><strong>Shortcuts</strong></td>
+          <td><span class="badge">A</span> Pick/Open · <span class="badge">X</span> Use/Loot/Withdraw · <span class="badge">Y</span> Menu · <span class="badge">LT/RT</span> Switch window · <span class="badge">R-Stick</span> Filters/Pages.</td>
+          <td><span class="badge">Ctrl+F</span> Focus search · <span class="badge">Alt+1–5</span> Switch tabs · <span class="badge">Wheel</span> Page lists · <span class="badge">Tab</span> Mail fields · <span class="badge">Ctrl+Enter</span> Send · <span class="badge">Esc</span> Clean close.</td>
+        </tr>
+        <tr>
+          <td><strong>Item Actions</strong></td>
+          <td>Secure override-binding hardware click (<span class="badge">X</span>) + <span class="badge">Y</span> actions popup.</td>
+          <td>Left-click Move · Right-click Use/Sell/Deposit/Loot · <span class="badge">Shift+Click</span> Link/Split · <span class="badge">Alt+Click</span> Quick transfer · <span class="badge">Mid-Click</span> Menu.</td>
+        </tr>
+        <tr>
+          <td><strong>Esc Reopen Fix</strong></td>
+          <td><span class="badge">ClearInteraction</span> + <span class="badge">CloseMail</span> / <span class="badge">CloseBankFrame</span> (zero taint).</td>
+          <td><span class="badge">ClearInteraction</span> + <span class="badge">CloseMail</span> + <span class="badge">HideUIPanel(MailFrame)</span> — mailbox &amp; bank ALWAYS reopen cleanly!</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let mode = "mkb";
+let addon = "bag";
+
+function render() {
+  const isPad = mode === "pad";
+  const win = document.getElementById("win");
+  const badge = document.getElementById("modeBadge");
+  const closeX = document.getElementById("closeX");
+  const promptBar = document.getElementById("promptBar");
+  const sideTabs = document.getElementById("sideTabs");
+  const sumbar = document.getElementById("sumbar");
+  const body = document.getElementById("bodyArea");
+  const trayStatus = document.getElementById("trayStatus");
+  const portrait = document.getElementById("portrait");
+  const winTitle = document.getElementById("winTitle");
+
+  win.classList.toggle("pad-glow", isPad);
+  closeX.classList.toggle("hidden", isPad);
+  promptBar.classList.toggle("hidden", !isPad);
+  badge.innerHTML = isPad
+    ? '<span class="dot pad"></span> Auto: Gamepad Mode'
+    : '<span class="dot mkb"></span> Auto: Keyboard &amp; Mouse';
+
+  const tabSets = {
+    bag:  [["🎒","Bags",1], ["👤","Alts",2], ["⚙","Settings",3]],
+    bank: [["📦","Vault",1], ["⬇","Deposit",2], ["⬆","Withdraw",3], ["👤","Alts",4], ["⚙","Settings",5]],
+    mail: [["✉","Inbox",1], ["✎","Send",2], ["⚙","Settings",3]],
+  };
+  const tabs = tabSets[addon];
+  sideTabs.innerHTML =
+    `<div class="bumper ${isPad ? "" : "hidden"}">LB</div>` +
+    tabs.map((t, i) => `<div class="stab ${i === (addon === "bank" ? 2 : 0) ? "active" : ""}" title="${t[1]} (Alt+${t[2]})">${t[0]}</div>`).join("") +
+    `<div class="bumper ${isPad ? "" : "hidden"}">RB</div>`;
+
+  if (addon === "bag") {
+    portrait.textContent = "🎒";
+    winTitle.textContent = "PadBag — Inventory";
+    sumbar.innerHTML = `<span>🎒 32/44 (<span class="green">12</span>)  <span class="green">[Merchant]</span></span><span class="gold">41g 44s</span>`;
+    body.innerHTML = `
+      <div class="parchment">
+        <div class="toolbar">
+          <div class="search"><span>🔍 Search...</span>${!isPad ? '<span class="kbd">Ctrl+F</span>' : ''}</div>
+          <span class="rstick ${isPad ? "" : "hidden"}">R↔</span>
+          <span class="tbtn active">🎒</span><span class="tbtn">🛡</span><span class="tbtn">🧪</span>
+          <span class="tbtn">🌿</span><span class="tbtn">📜</span><span class="tbtn">🪙</span>
+          <span class="tbtn active">▤</span><span class="tbtn">⇅</span><span class="tbtn">💰 3</span><span class="tbtn hot">⧉</span>
+        </div>
+        <div class="wow-tip ${isPad ? "hidden" : ""}" style="right:42px;top:30px;">
+          <div class="th">Sort &amp; Restack Bags</div>
+          <div class="ts">Click to merge partial stacks and sort items by category.</div>
+        </div>
+        <div class="sec-head"><span>⚔ Gear (6)</span></div>
+        <div class="grid">
+          <div class="slot rare ${isPad ? "pad-sel" : "mkb-hov"}">🧥</div>
+          <div class="slot uncommon">🧤</div><div class="slot uncommon">🧤</div>
+          <div class="slot uncommon">🧤</div><div class="slot uncommon">🥾</div>
+          <div class="slot uncommon">🗡</div>
+          <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+          <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+        </div>
+        <div class="sec-head"><span>🌿 Trade (8)</span></div>
+        <div class="grid">
+          <div class="slot rare">💎<span class="cnt">3</span></div>
+          <div class="slot uncommon">✨<span class="cnt">6</span></div>
+          <div class="slot">🧵<span class="cnt">20</span></div>
+          <div class="slot">🧶<span class="cnt">15</span></div>
+          <div class="slot">🌿<span class="cnt">12</span></div>
+          <div class="slot">🌸<span class="cnt">7</span></div>
+          <div class="slot uncommon">🧪<span class="cnt">14</span></div>
+          <div class="slot">🦴<span class="cnt">10</span></div>
+          <div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div><div class="slot empty"></div>
+        </div>
+        <div class="inspector">
+          <span><strong style="color:#4da6ff">Robes of the Adept</strong> · Cloth · iLvl 24</span>
+          <span style="color:#a89b84">${isPad ? "Backpack · #5" : "R-Click Sell · Alt-Click Transfer · Mid-Click Menu"}</span>
+        </div>
+      </div>`;
+    trayStatus.textContent = isPad
+      ? "Ready"
+      : "Ctrl+F Search · Alt+1–3 Tabs · Shift-Click Link/Split · Esc Close";
+    promptBar.innerHTML = `<span><span class="gbtn">A</span>Move</span><span><span class="gbtn">X</span>Sell</span><span><span class="gbtn">Y</span>Menu</span><span><span class="gbtn">LT</span>Merchant</span><span><span class="gbtn">B</span>Close</span>`;
+  } else if (addon === "bank") {
+    portrait.textContent = "📦";
+    winTitle.textContent = "PadBank — Withdraw";
+    sumbar.innerHTML = `<span><span class="green">●</span> 📦 35/54 (<span class="green">19</span>)</span><span class="gold">🎒 20  ·  1g 05s</span>`;
+    body.innerHTML = `
+      <div class="dual transfer">
+        <div class="parchment">
+          <div class="sec-head"><span>YOUR VAULT</span><span>${!isPad ? "Scroll wheel: page" : "R↔ page"}</span></div>
+          <div class="search" style="margin-bottom:5px;"><span>🔍 Search bank...</span>${!isPad ? '<span class="kbd">Ctrl+F</span>' : ''}</div>
+          <div class="grid g8">
+            <div class="slot ${isPad ? "pad-sel" : "mkb-hov"}">🎒</div>
+            <div class="slot uncommon">⚔</div><div class="slot rare">🔱</div><div class="slot">🥚<span class="cnt">5</span></div>
+            <div class="slot uncommon">🗡</div><div class="slot">🪨<span class="cnt">2</span></div><div class="slot uncommon">🔨</div><div class="slot">🧤</div>
+            <div class="slot">🐟<span class="cnt">20</span></div><div class="slot">🧪<span class="cnt">8</span></div><div class="slot">💧<span class="cnt">3</span></div><div class="slot">🌿<span class="cnt">12</span></div>
+            <div class="slot">🥩<span class="cnt">9</span></div><div class="slot rare">💎</div><div class="slot uncommon">✨<span class="cnt">5</span></div><div class="slot uncommon">🔺<span class="cnt">13</span></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;margin-top:6px;">
+            <span class="tbtn" style="height:18px;padding:0 8px;">Prev</span>
+            <strong>Page 1 / 1 (35)</strong>
+            <span class="tbtn" style="height:18px;padding:0 8px;">Next</span>
+          </div>
+        </div>
+        <div class="parchment">
+          <div class="sec-head"><span>QUICK WITHDRAW</span></div>
+          <div class="cat4">
+            <div class="cbtn">🎒21</div><div class="cbtn">🛡6</div><div class="cbtn">🧪4</div><div class="cbtn">📜</div>
+          </div>
+          <div class="sec-head"><span>BY PROFESSION (5×2)</span></div>
+          <div class="pgrid">
+            <div class="ptile dim">🧪</div><div class="ptile has">🔨<span class="cnt">1</span></div><div class="ptile has">✨<span class="cnt">6</span></div><div class="ptile has">⚙<span class="cnt">1</span></div><div class="ptile dim">🧤</div>
+            <div class="ptile dim">🧵</div><div class="ptile has">🍗<span class="cnt">16</span></div><div class="ptile dim">💎</div><div class="ptile dim">✒</div>
+          </div>
+          <div class="wow-tip ${isPad ? "hidden" : ""}" style="right:6px;bottom:34px;">
+            <div class="th">Cooking — 16 in bank</div>
+            <div class="ts">Click to withdraw all matching Cooking items in 1 click.</div>
+          </div>
+          <div class="inspector" style="margin-top:6px;padding:4px 6px;font-size:10px;">
+            <span style="color:#6ef282"><strong>Enchanting</strong> — 6 in bank</span>
+          </div>
+        </div>
+      </div>`;
+    trayStatus.textContent = isPad
+      ? "Ready"
+      : "Click/R-Click Withdraw · Ctrl+F Search · Alt+1–5 Tabs · Wheel Page · Esc Close";
+    promptBar.innerHTML = `<span><span class="gbtn">A</span>Withdraw</span><span><span class="gbtn">X</span>Batch</span><span><span class="gbtn">LT</span>Bags</span><span><span class="gbtn">B</span>Close</span>`;
+  } else {
+    portrait.textContent = "✉";
+    winTitle.textContent = "PadMail — Inbox";
+    sumbar.innerHTML = `<span>✉ 14 Mails  ·  <span class="gold">12g 40s</span>  ·  4 AH</span><span>🎒 <span class="green">12</span></span>`;
+    body.innerHTML = `
+      <div class="dual mail">
+        <div class="parchment">
+          <div class="sec-head"><span>INCOMING MAIL</span><span>${!isPad ? "L-Click Read · R-Click Loot · Wheel Page" : "R↔ Page"}</span></div>
+          <div class="mrow ${isPad ? "sel" : ""}">
+            <div class="mico">💰</div>
+            <div class="mmeta"><div>Auction Successful: Strange Dust</div><div>Auction House · 29d</div></div>
+            <div class="mright">4g 15s</div>
+          </div>
+          <div class="mrow">
+            <div class="mico">📦</div>
+            <div class="mmeta"><div>Elines Daldanem — Herbs</div><div>Elines Daldanem · 28d</div></div>
+            <div class="mright">6 items</div>
+          </div>
+          <div class="mrow">
+            <div class="mico">✉</div>
+            <div class="mmeta"><div>Auction Expired: Linen Cloth</div><div>Auction House · 2d</div></div>
+            <div class="mright" style="color:#ffad2e">Expiring</div>
+          </div>
+        </div>
+        <div class="parchment">
+          <div class="sec-head"><span>QUICK COLLECT</span></div>
+          <div class="mrow"><div class="mico">📥</div><div class="mmeta"><div>Take All</div></div><div class="mright">14</div></div>
+          <div class="mrow"><div class="mico">💰</div><div class="mmeta"><div>Take Only Money</div></div><div class="mright">12g</div></div>
+          <div class="mrow"><div class="mico">⚖</div><div class="mmeta"><div>Take AH Mail</div></div><div class="mright">4</div></div>
+          <div class="wow-tip ${isPad ? "hidden" : ""}" style="right:6px;bottom:6px;">
+            <div class="th">Send Tab Keyboard Flow</div>
+            <div class="ts">Tab cycles To → Subject → Body · Ctrl+Enter sends · Esc closes &amp; cleanly resets Mailbox!</div>
+          </div>
+        </div>
+      </div>`;
+    trayStatus.textContent = isPad
+      ? "Ready"
+      : "L-Click Open · R-Click Quick Loot · Alt+1–3 Tabs · Wheel Page · Esc Close";
+    promptBar.innerHTML = `<span><span class="gbtn">A</span>Open</span><span><span class="gbtn">X</span>Take</span><span><span class="gbtn">LT</span>Bags</span><span><span class="gbtn">B</span>Close</span>`;
+  }
+}
+
+document.getElementById("modeSeg").addEventListener("click", (e) => {
+  if (!e.target.dataset.mode) return;
+  mode = e.target.dataset.mode;
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  render();
+});
+document.getElementById("addonSeg").addEventListener("click", (e) => {
+  if (!e.target.dataset.addon) return;
+  addon = e.target.dataset.addon;
+  document.querySelectorAll("#addonSeg button").forEach(b => b.classList.toggle("active", b.dataset.addon === addon));
+  render();
+});
+render();
+</script>
+</body>
+</html>
