@@ -536,7 +536,7 @@ local function showReturnButton(shown)
       showReturnButton(false)
       Panel:Show()
     end)
-    returnToPadBagBtn:SetFrameStrata("DIALOG")
+    returnToPadBagBtn:SetFrameStrata("HIGH")
   end
   returnToPadBagBtn:ClearAllPoints()
   returnToPadBagBtn:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 4)
@@ -964,16 +964,16 @@ end
 function Panel:BuildItemMenu(host)
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
-  catcher:SetFrameStrata("DIALOG")
-  catcher:SetFrameLevel((host:GetFrameLevel() or 45) + 35)
+  catcher:SetFrameStrata("HIGH")
+  catcher:SetFrameLevel((host:GetFrameLevel() or 20) + 35)
   catcher:EnableMouse(true)
   catcher:Hide()
   catcher:SetScript("OnClick", function() Panel:CloseItemMenu() end)
 
   local okP, pop = pcall(CreateFrame, "Frame", nil, host, "BackdropTemplate")
   if not okP or type(pop) ~= "table" then pop = CreateFrame("Frame", nil, host) end
-  pop:SetFrameStrata("DIALOG")
-  pop:SetFrameLevel((host:GetFrameLevel() or 45) + 40)
+  pop:SetFrameStrata("HIGH")
+  pop:SetFrameLevel((host:GetFrameLevel() or 20) + 40)
   pop:SetSize(244, 214)
   pop:SetPoint("CENTER", host, "CENTER", 0, 10)
   pop:EnableMouse(true)
@@ -1298,8 +1298,8 @@ local function buildBagsHero(heroPane)
     if not h then
       h = CreateFrame("Frame", nil, heroPane)
       h:SetAllPoints(heroPane)
-      local baseStrata = (Panel.frame and Panel.frame:GetFrameStrata()) or "DIALOG"
-      local heroLvl = (heroPane:GetFrameLevel() or 44)
+      local baseStrata = (Panel.frame and Panel.frame:GetFrameStrata()) or "MEDIUM"
+      local heroLvl = (heroPane:GetFrameLevel() or 12)
       pcall(h.SetFrameStrata, h, baseStrata)
       pcall(h.SetFrameLevel, h, heroLvl + 1)
       if type(h.SetID) == "function" then h:SetID(bagID) end
@@ -1371,8 +1371,8 @@ local function buildBagsHero(heroPane)
     if type(s.SetParent) == "function" then pcall(s.SetParent, s, holder) end
     if type(s.SetFixedFrameStrata) == "function" then pcall(s.SetFixedFrameStrata, s, false) end
     if type(s.SetFixedFrameLevel) == "function" then pcall(s.SetFixedFrameLevel, s, false) end
-    local baseStrata = (Panel.frame and Panel.frame:GetFrameStrata()) or "DIALOG"
-    local slotLvl = math.max((holder:GetFrameLevel() or 45) + 1, (heroPane:GetFrameLevel() or 44) + 2)
+    local baseStrata = (Panel.frame and Panel.frame:GetFrameStrata()) or "MEDIUM"
+    local slotLvl = math.max((holder:GetFrameLevel() or 13) + 1, (heroPane:GetFrameLevel() or 12) + 2)
     pcall(s.SetFrameStrata, s, baseStrata)
     pcall(s.SetFrameLevel, s, slotLvl)
     if type(s.SetScale) == "function" then pcall(s.SetScale, s, 1) end
@@ -1855,11 +1855,11 @@ end
 
 function Panel:SyncSlotLayers()
   if not self.frame or not self.bagsHero or not self.bagsUI then return end
-  local baseStrata = self.frame:GetFrameStrata() or "DIALOG"
+  local baseStrata = self.frame:GetFrameStrata() or "MEDIUM"
   local heroLvl = math.max(
-    self.bagsHero:GetFrameLevel() or 44,
-    (self.heroOuter and self.heroOuter:GetFrameLevel() or 43) + 1,
-    (self.frame:GetFrameLevel() or 42) + 2
+    self.bagsHero:GetFrameLevel() or 12,
+    (self.heroOuter and self.heroOuter:GetFrameLevel() or 11) + 1,
+    (self.frame:GetFrameLevel() or 10) + 2
   )
   local holderLvl = heroLvl + 1
   local slotLvl = heroLvl + 2
@@ -2164,8 +2164,8 @@ function Panel:Create()
   end
 
   f:SetSize(WIN_WIDTH, WIN_HEIGHT)
-  f:SetFrameStrata("DIALOG")
-  f:SetFrameLevel(42)
+  f:SetFrameStrata("MEDIUM")
+  f:SetFrameLevel(10)
   f:SetToplevel(true)
   f:SetClampedToScreen(true)
   f:EnableMouse(true)
@@ -2380,6 +2380,8 @@ function Panel:Create()
     watchAcc = 0
     if Panel.companionFocus and not Panel:GetCompanionInfo() then
       Panel:SetCompanionFocus(false, true)
+    elseif ns.Gamepad and ns.Gamepad.SyncBridge then
+      ns.Gamepad:SyncBridge()
     end
   end)
 

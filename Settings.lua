@@ -451,7 +451,7 @@ function Settings:EnsureStandalone()
   else
     w:SetPoint("CENTER")
   end
-  w:SetFrameStrata("DIALOG")
+  w:SetFrameStrata("MEDIUM")
   w:SetClampedToScreen(true)
   w:SetMovable(true)
   w:EnableMouse(true)

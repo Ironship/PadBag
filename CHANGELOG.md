@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.2
+
+- **Disenchant / Loot Window & Modal Stacking Fix**:
+  - Lowered `PadBagPanel` and `PadBagSettingsWindow` from `DIALOG` to standard `MEDIUM` strata (and `[Y]` item menu to `HIGH`) so Blizzard's Disenchant/Loot popup (`LootFrame` / `GamepadLootFrame`), `StackSplitFrame`, `StaticPopup` confirmations, `GameMenuFrame`, and disenchant addons always draw on top of bags.
+  - Added automatic gamepad focus yield on `LOOT_OPENED` / `LOOT_CLOSED` and Blizzard modal overlays (`LootFrame`, `GamepadLootFrame`, `StaticPopup1..4`, `StackSplitFrame`, `GameMenuFrame`) so `[A]` Loot / `[X]` Loot All / `[B]` Close work seamlessly during disenchanting and immediately return control to `PadBag` once loot closes.
+
 ## 0.1.1
 
 - **Alts Viewer Layout & Focus Fix**:

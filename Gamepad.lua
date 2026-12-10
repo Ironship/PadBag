@@ -153,10 +153,35 @@ local function focusedPadBagEditBox()
   return nil
 end
 
+local BLOCKING_OVERLAYS = {
+  "LootFrame",
+  "GamepadLootFrame",
+  "StackSplitFrame",
+  "GameMenuFrame",
+  "StaticPopup1",
+  "StaticPopup2",
+  "StaticPopup3",
+  "StaticPopup4",
+  "CinematicFrame",
+  "MovieFrame",
+}
+
+local function hasBlockingOverlay()
+  if ns.lootOpen == true then return true end
+  for _, name in ipairs(BLOCKING_OVERLAYS) do
+    local f = _G[name]
+    if type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() == true then
+      return true
+    end
+  end
+  return false
+end
+
 local function shouldYieldPad()
   if ns.Compat.InCombat() then return true end
   if ns.Compat.ConsolePortActive() then return true end
   if ns.Compat.OnScreenKeyboardOpen() then return true end
+  if hasBlockingOverlay() then return true end
   if type(GetCurrentKeyBoardFocus) == "function" and GetCurrentKeyBoardFocus() ~= nil then
     return true
   end
@@ -517,8 +542,29 @@ function Gamepad:HookOnScreenKeyboard()
   end
 end
 
+function Gamepad:HookBlockingOverlays()
+  self.hookedOverlays = self.hookedOverlays or {}
+  for _, name in ipairs(BLOCKING_OVERLAYS) do
+    if not self.hookedOverlays[name] then
+      local f = _G[name]
+      if type(f) == "table" and type(f.HookScript) == "function" then
+        self.hookedOverlays[name] = true
+        f:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+        f:HookScript("OnHide", function()
+          if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
+            C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+          else
+            Gamepad:SyncBridge()
+          end
+        end)
+      end
+    end
+  end
+end
+
 function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
+  self:HookBlockingOverlays()
   if ns.Compat.InCombat() then return end
   local target = self:ActiveTarget()
   local isPad = (target ~= nil) and ns.Compat.IsGamepadMode()
@@ -621,8 +667,8 @@ function Gamepad:SelectNode(host, node)
   m:ClearAllPoints()
   m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -4, 4)
   m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 4, -4)
-  local baseStrata = parentFrame:GetFrameStrata() or "DIALOG"
-  local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 42) + 14
+  local baseStrata = parentFrame:GetFrameStrata() or "MEDIUM"
+  local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 10) + 14
   if type(node.pbSkin) == "table" and type(node.pbSkin.GetFrameLevel) == "function" then
     baseLvl = math.max(baseLvl, (node.pbSkin:GetFrameLevel() or 1) + 8)
   end
