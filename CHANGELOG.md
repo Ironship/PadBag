@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- **Bottom Stats Footer & Top-Bar Toolbar**:
+  - Moved all summary statistics (used/total/free slots, reagent slots, junk value, interaction context, alt totals, version/realm on Settings, and character gold) out of the top header into the unified bottom footer bar (`self.tray`), with centered transient status/tips and clean full-width progress bar takeover during sorting/restacking.
+  - Moved the Bags tab single-row Search, Category, and Utility toolbar up into the compact top bar beside the portrait (hidden on Alts & Settings), freeing extra vertical space inside the item grid parchment.
+
 ## 0.1.5
 
 - **Pixel-Exact Rounded Selection Highlight & Search Anchor Fix**:

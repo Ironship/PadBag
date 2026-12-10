@@ -1206,27 +1206,28 @@ end
 -- Tab Builders
 ------------------------------------------------------------------------
 
-local function buildBagsHero(heroPane)
+local function buildBagsHero(heroPane, topBar)
   local ui = {}
   Panel.bagsUI = ui
+  local barHost = topBar or heroPane
 
-  -- SINGLE-ROW ICON TOOLBAR (24px): Search Box (flex) | [R-Stick] 6 Category Icon Pills | Group, Sort, Junk, Stack Icons
-  local searchBox, searchEdit = makeSearchBox(heroPane, ns.L("searchPlaceholder"), function(txt)
+  -- SINGLE-ROW ICON TOOLBAR (24px) inside topBar beside portrait: Search Box (flex) | [R-Stick] 6 Category Icon Pills | Group, Sort, Junk, Stack Icons
+  local searchBox, searchEdit = makeSearchBox(barHost, ns.L("searchPlaceholder"), function(txt)
     Panel.searchText = txt
     Panel:Refresh()
   end)
   searchBox:SetHeight(24)
-  searchBox:SetPoint("TOPLEFT", heroPane, "TOPLEFT", 0, 0)
+  searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", 4, -3)
   ui.searchBox = searchBox
   ui.searchEdit = searchEdit
 
-  ui.ltGlyph = setShadow(ns.Fonts:String(heroPane, "OVERLAY", "HighlightSmall"))
+  ui.ltGlyph = setShadow(ns.Fonts:String(barHost, "OVERLAY", "HighlightSmall"))
   ui.ltGlyph:Hide()
 
   ui.catBtns = {}
   for i, c in ipairs(CATEGORIES) do
-    local okC, b = pcall(CreateFrame, "Button", nil, heroPane, "BackdropTemplate")
-    if not okC or type(b) ~= "table" then b = CreateFrame("Button", nil, heroPane) end
+    local okC, b = pcall(CreateFrame, "Button", nil, barHost, "BackdropTemplate")
+    if not okC or type(b) ~= "table" then b = CreateFrame("Button", nil, barHost) end
     b:SetSize(28, 24)
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
@@ -1277,20 +1278,20 @@ local function buildBagsHero(heroPane)
     ui.catBtns[i] = b
   end
 
-  ui.utilGroup = makeQuietToolBtn(heroPane, 28, 24, function()
+  ui.utilGroup = makeQuietToolBtn(barHost, 28, 24, function()
     ns.Set("groupByCategory", not (ns.db and ns.db.groupByCategory == true))
     ns.Compat.PlaySound("click")
   end)
 
-  ui.utilSort = makeQuietToolBtn(heroPane, 28, 24, function()
+  ui.utilSort = makeQuietToolBtn(barHost, 28, 24, function()
     ns.Engine:StartSort()
   end)
 
-  ui.utilJunk = makeQuietToolBtn(heroPane, 38, 24, function()
+  ui.utilJunk = makeQuietToolBtn(barHost, 38, 24, function()
     ns.Engine:SellJunk(false)
   end)
 
-  ui.utilStack = makeQuietToolBtn(heroPane, 28, 24, function()
+  ui.utilStack = makeQuietToolBtn(barHost, 28, 24, function()
     ns.Engine:StartCombine()
   end)
 
@@ -1889,7 +1890,7 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
   local cols = math.max(8, math.min(16, tonumber(ns.db and ns.db.bagCols) or 12))
   local slotSz = math.max(32, math.min(48, tonumber(ns.db and ns.db.slotSize) or 38))
   local gap = 4
-  local topBarH = 30
+  local topBarH = 2 -- toolbar now lives in self.topBar beside the portrait!
   local footerH = 52
   local maxGridH = 520
 
@@ -1917,9 +1918,9 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
 
   local gridW = cols * slotSz + (cols - 1) * gap
   local innerW = math.max(548, gridW + 8)
-  local innerH = math.max(349, topBarH + estH + footerH)
+  local innerH = math.max(350, topBarH + estH + footerH)
   local winW = innerW + 36 -- min 584 px, constant across ALL tabs & filters!
-  local winH = innerH + 125 -- min 474 px, constant across ALL tabs & filters!
+  local winH = innerH + 124 -- min 474 px, constant across ALL tabs & filters!
   return winW, winH, cols, slotSz
 end
 
@@ -1981,7 +1982,7 @@ function Panel:LayoutPanes(displayEntries, groups)
   local ui = self.bagsUI
   local showPad = ns.Compat.ShouldShowGamepadHints()
   local gap = 4
-  local topBarH = 30 -- single-row 24px icon toolbar + 6px breathing room
+  local topBarH = 2 -- toolbar now lives in self.topBar beside the portrait!
   local footerH = 52 -- 6 gap + 46 footer
   local maxGridH = 520
   local headerH = 18
@@ -2036,7 +2037,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     self.stableCols = c
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
-    local needH = math.max(474, topBarH + measuredGroupH + footerH + 125)
+    local needH = math.max(474, topBarH + measuredGroupH + footerH + 124)
     if needH > self.stableWinH then
       self.stableWinH = needH
     end
@@ -2057,7 +2058,10 @@ function Panel:LayoutPanes(displayEntries, groups)
   end
 
   if self.activeTab == "bags" then
-    -- Single-row Icon Toolbar layout (right-to-left utilities -> category icon pills -> flex search box!)
+    -- Single-row Icon Toolbar inside self.topBar beside portrait (right-to-left utilities -> category icon pills -> flex search box!)
+    local barHost = self.topBar or self.bagsHero
+    local padX = (barHost == self.topBar) and 4 or 0
+    local padY = (barHost == self.topBar) and -3 or 0
     local uGap = 3
     local junkW = ((ns.Engine.stats and ns.Engine.stats.junkCount or 0) > 0) and 40 or 28
     local rightChain = {
@@ -2072,7 +2076,7 @@ function Panel:LayoutPanes(displayEntries, groups)
       b:ClearAllPoints()
       b:SetSize(item.w, 24)
       if not prevRight then
-        b:SetPoint("TOPRIGHT", self.bagsHero, "TOPRIGHT", 0, 0)
+        b:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
       else
         b:SetPoint("RIGHT", prevRight, "LEFT", -uGap, 0)
       end
@@ -2102,7 +2106,7 @@ function Panel:LayoutPanes(displayEntries, groups)
 
     ui.searchBox:ClearAllPoints()
     ui.searchBox:SetHeight(24)
-    ui.searchBox:SetPoint("TOPLEFT", self.bagsHero, "TOPLEFT", 0, 0)
+    ui.searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", padX, padY)
     ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
 
     -- Position permanent per-(bag,slot) buttons cleanly (ZERO reparenting, ZERO holes!)
@@ -2185,7 +2189,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     local curRightW = isAlts and (hasCurrs and ALTS_RIGHT_W or 0) or RIGHT_PANE_W
     if self.leftOuter then
       self.leftOuter:ClearAllPoints()
-      self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -65)
+      self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -64)
       if curRightW > 0 then
         self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -(10 + curRightW + 10), 44)
       else
@@ -2281,32 +2285,28 @@ function Panel:Create()
   end
   self.focusGlow = glow
 
-  -- Top dark-leather summary strip
-  local okSum, sumBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
-  if not okSum or type(sumBar) ~= "table" then sumBar = CreateFrame("Frame", nil, f) end
-  sumBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
-  sumBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
-  sumBar:SetHeight(30)
-  if type(sumBar.SetBackdrop) == "function" then
-    sumBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    sumBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    sumBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+  -- Top compact toolbar strip beside portrait (shown on Bags tab only — stats live at the bottom!)
+  local okTop, topBar = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
+  if not okTop or type(topBar) ~= "table" then topBar = CreateFrame("Frame", nil, f) end
+  topBar:SetPoint("TOPLEFT", f, "TOPLEFT", 58, -29)
+  topBar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -29)
+  topBar:SetHeight(30)
+  if type(topBar.SetBackdrop) == "function" then
+    topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    topBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
+    topBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
   end
-  sumBar.left = setShadow(ns.Fonts:String(sumBar, "OVERLAY", "HighlightSmall"))
-  sumBar.left:SetPoint("LEFT", 10, 0)
-  sumBar.right = setShadow(ns.Fonts:String(sumBar, "OVERLAY", "HighlightSmall"))
-  sumBar.right:SetPoint("RIGHT", -10, 0)
-  self.sumBar = sumBar
+  self.topBar = topBar
 
   -- Full-width parchment hero pane for Bags tab
   local heroOuter = makeParchmentPane(f)
-  heroOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -65)
+  heroOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
   heroOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 44)
   self.heroOuter = heroOuter
 
   -- Dual parchment panes for Alts & Settings tabs
   local leftOuter = makeParchmentPane(f)
-  leftOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -65)
+  leftOuter:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -64)
   leftOuter:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(10 + RIGHT_PANE_W + 10), 44)
   leftOuter:Hide()
   self.leftOuter = leftOuter
@@ -2331,14 +2331,14 @@ function Panel:Create()
   self.settingsLeft = inner(leftOuter, 7, true)
   self.settingsRight = inner(rightOuter, 7, true)
 
-  buildBagsHero(self.bagsHero)
+  buildBagsHero(self.bagsHero, self.topBar)
   buildAltsPanes(self.altsLeft, self.altsRight)
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(self.settingsLeft, self.settingsRight, f)
   end
   self:BuildItemMenu(f)
 
-  -- Bottom dark leather status / progress tray
+  -- Unified Bottom Stats + Status + Progress Tray
   local okTray, tray = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okTray or type(tray) ~= "table" then tray = CreateFrame("Frame", nil, f) end
   tray:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 10, 8)
@@ -2369,10 +2369,24 @@ function Panel:Create()
   tray.resetBtn:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -6, 0)
   tray.resetBtn:Hide()
 
+  tray.statsLeft = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
+  tray.statsLeft:SetPoint("LEFT", 10, 0)
+  tray.statsLeft:SetJustifyH("LEFT")
+  tray.statsLeft:SetWordWrap(false)
+  if type(tray.statsLeft.SetMaxLines) == "function" then tray.statsLeft:SetMaxLines(1) end
+
+  tray.statsRight = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
+  tray.statsRight:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -10, 0)
+  tray.statsRight:SetJustifyH("RIGHT")
+  tray.statsRight:SetWordWrap(false)
+  if type(tray.statsRight.SetMaxLines) == "function" then tray.statsRight:SetMaxLines(1) end
+
   tray.status = setShadow(ns.Fonts:String(tray, "OVERLAY", "HighlightSmall"))
-  tray.status:SetPoint("LEFT", 10, 0)
-  tray.status:SetPoint("RIGHT", tray.blizzBtn, "LEFT", -8, 0)
-  tray.status:SetJustifyH("LEFT")
+  tray.status:SetPoint("LEFT", tray.statsLeft, "RIGHT", 10, 0)
+  tray.status:SetPoint("RIGHT", tray.statsRight, "LEFT", -10, 0)
+  tray.status:SetJustifyH("CENTER")
+  tray.status:SetWordWrap(false)
+  if type(tray.status.SetMaxLines) == "function" then tray.status:SetMaxLines(1) end
 
   local bar = CreateFrame("StatusBar", nil, tray)
   bar:SetPoint("TOPLEFT", 4, -4)
@@ -2594,6 +2608,7 @@ function Panel:SelectTab(tab)
   local isHero = (tab == "bags")
   local hasCurrs = (tab == "alts") and (#(ns.Compat.GetCurrencies()) > 0) or false
   if tab == "alts" then self.hasCurrencies = hasCurrs end
+  if self.topBar then self.topBar:SetShown(isHero) end
   if self.heroOuter then self.heroOuter:SetShown(isHero) end
   if self.leftOuter then self.leftOuter:SetShown(not isHero) end
   if self.rightOuter then self.rightOuter:SetShown((not isHero) and (tab ~= "alts" or hasCurrs)) end
@@ -2894,15 +2909,26 @@ function Panel:UpdateTrayText()
 
   self.tray.bar:SetShown(running)
   self.tray.stopBtn:SetShown(running)
+  if self.tray.statsLeft then self.tray.statsLeft:SetShown(not running) end
+  if self.tray.statsRight then self.tray.statsRight:SetShown(not running) end
   self.tray.status:SetShown(not running)
   self.tray.blizzBtn:SetShown(not running)
   self.tray.resetBtn:SetShown((not running) and isSet)
   self.tray.bankBtn:SetShown((not running) and (not isSet) and hasPadBank)
 
   local rightAnchor = isSet and self.tray.resetBtn or (hasPadBank and self.tray.bankBtn or self.tray.blizzBtn)
+  if self.tray.statsRight then
+    self.tray.statsRight:ClearAllPoints()
+    self.tray.statsRight:SetPoint("RIGHT", rightAnchor, "LEFT", -10, 0)
+  end
   self.tray.status:ClearAllPoints()
-  self.tray.status:SetPoint("LEFT", 10, 0)
-  self.tray.status:SetPoint("RIGHT", rightAnchor, "LEFT", -8, 0)
+  if self.tray.statsLeft and self.tray.statsRight then
+    self.tray.status:SetPoint("LEFT", self.tray.statsLeft, "RIGHT", 10, 0)
+    self.tray.status:SetPoint("RIGHT", self.tray.statsRight, "LEFT", -10, 0)
+  else
+    self.tray.status:SetPoint("LEFT", 10, 0)
+    self.tray.status:SetPoint("RIGHT", rightAnchor, "LEFT", -8, 0)
+  end
 
   if running then
     local pct = eng:GetProgress()
@@ -2920,8 +2946,12 @@ function Panel:UpdateTrayText()
   self.tray.bankBtn.pbTip = ns.L("btnBank")
 
   if isSet then
-    self.tray.status:SetText(resetArmed and ns.L("resetArmedMsg") or ns.L("settingsTrayHint"))
-    self.tray.status:SetTextColor(unpack(resetArmed and COLOR.red or COLOR.cream))
+    if resetArmed then
+      self.tray.status:SetText(ns.L("resetArmedMsg"))
+      self.tray.status:SetTextColor(unpack(COLOR.red))
+    else
+      self.tray.status:SetText("")
+    end
   elseif type(CursorHasItem) == "function" and CursorHasItem() then
     self.tray.status:SetText(ns.L("statusCursorActive"))
     self.tray.status:SetTextColor(unpack(COLOR.gold))
@@ -2933,9 +2963,9 @@ function Panel:UpdateTrayText()
     self.tray.status:SetTextColor(0.68, 0.94, 0.70)
   else
     if not ns.Compat.ShouldShowGamepadHints() then
-      self.tray.status:SetText("Ctrl+F Search · Alt+1-3 Tabs · Mid-Click Menu · Esc Close")
+      self.tray.status:SetText("Ctrl+F · Mid-Click Menu")
     else
-      self.tray.status:SetText(ns.L("statusReady"))
+      self.tray.status:SetText("")
     end
     self.tray.status:SetTextColor(unpack(COLOR.muted))
   end
@@ -3005,13 +3035,18 @@ function Panel:Refresh()
   local entries, stats = ns.Engine:Scan(self.filterBagID, self.filterCat, self.searchText, showEmpty)
   local money = (type(GetMoney) == "function" and GetMoney()) or 0
 
-  -- Top summary strip
-  self.sumBar.right:SetText(ns.Compat.FormatMoney(money))
+  -- Bottom summary stats (moved from top into the unified bottom footer!)
+  if self.tray and self.tray.statsRight then
+    self.tray.statsRight:SetText(ns.Compat.FormatMoney(money))
+    self.tray.statsRight:SetTextColor(unpack(COLOR.cream))
+  end
 
   if tab == "settings" then
     local chars = ns.GetRealmCharacters()
-    self.sumBar.left:SetText(string.format("|cffffd200PadBag|r v%s   |cffc8bca6%s|r   %s |cff5ceb6b%d|r",
-      ns.VERSION, ns.RealmKey(), ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), #chars))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("|cffffd200PadBag|r v%s   |cffc8bca6%s|r   %s |cff5ceb6b%d|r",
+        ns.VERSION, ns.RealmKey(), ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 13), #chars))
+    end
     if self.settingsView then self.settingsView:Refresh() end
     self:UpdateChrome()
     self:UpdateTrayText()
@@ -3019,16 +3054,18 @@ function Panel:Refresh()
     return
   elseif tab == "alts" then
     local chars, totalGold = ns.GetRealmCharacters()
-    self.sumBar.left:SetText(string.format("%s |cffe2be68%d|r    %s",
-      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 14), #chars, ns.Compat.FormatMoney(totalGold)))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(string.format("%s |cffe2be68%d|r    %s",
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_GroupLooking", 14), #chars, ns.Compat.FormatMoney(totalGold)))
+    end
   else
     local parts = {}
     local freeColor = stats.freeSlots == 0 and "ff5550" or (stats.freeSlots <= 5 and "ffad2e" or "5ceb6b")
     parts[#parts + 1] = string.format("%s %d/%d (|cff%s%d|r)",
-      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 14), stats.usedSlots, stats.totalSlots, freeColor, stats.freeSlots)
+      ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_08", 13), stats.usedSlots, stats.totalSlots, freeColor, stats.freeSlots)
     if stats.reagentTotal > 0 then
       parts[#parts + 1] = string.format("%s |cff88ccff%d/%d|r",
-        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 14), stats.reagentTotal - stats.reagentFree, stats.reagentTotal)
+        ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 13), stats.reagentTotal - stats.reagentFree, stats.reagentTotal)
     end
     if stats.junkCount > 0 then
       parts[#parts + 1] = string.format("%s %s",
@@ -3038,7 +3075,9 @@ function Panel:Refresh()
     if ctx then
       parts[#parts + 1] = "|cff5ceb6b[" .. ns.L("ctx_" .. ctx) .. "]|r"
     end
-    self.sumBar.left:SetText(table.concat(parts, "   "))
+    if self.tray and self.tray.statsLeft then
+      self.tray.statsLeft:SetText(table.concat(parts, "   "))
+    end
   end
 
   if tab == "bags" then

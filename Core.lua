@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.5"
+ns.VERSION = "0.1.6"
 
 local DEFAULTS = {
   enabled = true,
