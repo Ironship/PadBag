@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.8
+
+- **AlreadyKnown Compatibility & Unusable Item Tinting**:
+  - Added live **Already Known?** (`AlreadyKnown`) compatibility: already-known recipes, plans, patterns, schematics, formulas, books, pets (including caged battle pets), mounts, toys, cosmetics, and decor in PadBag are tinted using the color and monochrome setting from `AlreadyKnownSettings` (with live updates on `/ak` / `/alreadyknown` and `ColorPickerFrame`, plus automatic cache invalidation when learning new recipes/spells/collections).
+  - Added native red icon tinting for unusable items in bags (items with red requirement lines such as unmet profession skill, level, class, or armor/weapon proficiency), preserving item quality borders just like Blizzard default bags and Baganator, with automatic refresh on `PLAYER_LEVEL_UP`, `SKILL_LINES_CHANGED`, and `PLAYER_SPECIALIZATION_CHANGED`.
+  - Added `/pbag ak` diagnostic command to inspect detected known/unusable states in chat.
+
 ## 0.1.7
 
 - **Mouse & Keyboard Auto-Open Fix (Merchant / Bank / Mail / AH / Trade)**:

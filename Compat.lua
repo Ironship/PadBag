@@ -482,6 +482,7 @@ function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
 
   initBoundStrings()
   local tip = ensureScanTip()
+  tip:SetOwner(WorldFrame, "ANCHOR_NONE")
   tip:ClearLines()
   local ok = pcall(tip.SetBagItem, tip, bag, slot)
   if ok then
@@ -501,6 +502,367 @@ function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
   if bindType == 2 or bindType == 3 then return "boe" end
   if bindType == 1 or bindType == 4 then return "soulbound" end
   return nil
+end
+
+------------------------------------------------------------------------
+-- AlreadyKnown Compatibility & Unusable Item Tinting
+------------------------------------------------------------------------
+
+local stateCache = {}
+local stateCacheCount = 0
+local petKnownPrefix = nil
+
+local function getPetKnownPrefix()
+  if petKnownPrefix ~= nil then return petKnownPrefix end
+  local raw = _G.ITEM_PET_KNOWN
+  if type(raw) == "string" and raw ~= "" then
+    petKnownPrefix = raw:match("[^%(]+") or ""
+  else
+    petKnownPrefix = ""
+  end
+  return petKnownPrefix
+end
+
+function Compat.InvalidateKnownCache()
+  for k in pairs(stateCache) do stateCache[k] = nil end
+  stateCacheCount = 0
+end
+
+function Compat.IsAlreadyKnownAddonLoaded()
+  if type(_G.AlreadyKnownSettings) == "table" then return true end
+  if type(C_AddOns) == "table" and type(C_AddOns.IsAddOnLoaded) == "function" then
+    local ok, loaded = pcall(C_AddOns.IsAddOnLoaded, "AlreadyKnown")
+    if ok and loaded == true then return true end
+  elseif type(IsAddOnLoaded) == "function" then
+    local ok, loaded = pcall(IsAddOnLoaded, "AlreadyKnown")
+    if ok and loaded == true then return true end
+  end
+  return false
+end
+
+function Compat.GetAlreadyKnownColor()
+  if not Compat.IsAlreadyKnownAddonLoaded() then return nil end
+  local cfg = type(_G.AlreadyKnownSettings) == "table" and _G.AlreadyKnownSettings or nil
+  local r = (cfg and tonumber(cfg.r)) or 0
+  local g = (cfg and tonumber(cfg.g)) or 1
+  local b = (cfg and tonumber(cfg.b)) or 0
+  local mono = (cfg and cfg.monochrome == true) or false
+  r = math.max(0, math.min(1, r))
+  g = math.max(0, math.min(1, g))
+  b = math.max(0, math.min(1, b))
+  return r, g, b, mono
+end
+
+local function isPotentiallyLearnable(rec)
+  if not rec or rec.empty then return false end
+  local link = rec.link
+  if type(link) == "string" and link:find("|Hbattlepet:", 1, true) then return true end
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID) or 0
+  if cid == 9 or cid == 0 or cid == 15 or cid == 17 or cid == 20 or cid == -1 or cid == nil then
+    return true
+  end
+  if cid == 4 and scid == 5 then return true end
+  return false
+end
+
+local function needsTooltipVisualScan(rec)
+  if not rec or rec.empty then return false end
+  if isPotentiallyLearnable(rec) then return true end
+  local cid = tonumber(rec.classID)
+  -- Weapons (2), Armor (4), Containers (1), Projectiles/Quivers (6/11), Glyphs (16) can have red usability lines
+  if cid == 2 or cid == 4 or cid == 1 or cid == 6 or cid == 11 or cid == 16 then
+    return true
+  end
+  return false
+end
+
+local function stripColor(s)
+  if type(s) ~= "string" then return "" end
+  if not s:find("|", 1, true) then return s end
+  return (s:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[^:]+:", ""):gsub("|r", ""))
+end
+
+local function isRedColor(r, g, b)
+  return type(r) == "number" and type(g) == "number" and type(b) == "number"
+    and r > 0.9 and g < 0.22 and b < 0.22
+end
+
+local function extractColorRGB(colorObj)
+  if type(colorObj) ~= "table" then return nil, nil, nil end
+  if type(colorObj.GetRGB) == "function" then
+    local ok, r, g, b = pcall(colorObj.GetRGB, colorObj)
+    if ok then return r, g, b end
+  end
+  return colorObj.r, colorObj.g, colorObj.b
+end
+
+local function scanBagTooltipLines(bag, slot, link)
+  local lines = {}
+  -- Prefer C_TooltipInfo when it yields surfaced leftText strings (Retail / modern clients).
+  if type(C_TooltipInfo) == "table" and type(C_TooltipInfo.GetBagItem) == "function" then
+    local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    if ok and type(data) == "table" and type(data.lines) == "table" and #data.lines > 0 then
+      if type(TooltipUtil) == "table" and type(TooltipUtil.SurfaceArgs) == "function" then
+        pcall(TooltipUtil.SurfaceArgs, data)
+      end
+      for _, row in ipairs(data.lines) do
+        if type(row) == "table" then
+          if type(TooltipUtil) == "table" and type(TooltipUtil.SurfaceArgs) == "function" and row.leftText == nil then
+            pcall(TooltipUtil.SurfaceArgs, row)
+          end
+          local lt = Compat.IsReadable(row.leftText) and type(row.leftText) == "string" and row.leftText or nil
+          local rt = Compat.IsReadable(row.rightText) and type(row.rightText) == "string" and row.rightText or nil
+          if lt or rt then
+            local lr, lg, lb = extractColorRGB(row.leftColor)
+            local rr, rg, rb = extractColorRGB(row.rightColor)
+            lines[#lines + 1] = { lt = lt or "", lr = lr, lg = lg, lb = lb, rt = rt or "", rr = rr, rg = rg, rb = rb }
+          end
+        end
+      end
+    end
+  end
+
+  -- Fallback / Classic / WoW Forever: private GameTooltip (SetOwner before every scan!).
+  if #lines == 0 then
+    local tip = ensureScanTip()
+    tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+    tip:ClearLines()
+    local ok = pcall(tip.SetBagItem, tip, bag, slot)
+    local n = ok and (tip:NumLines() or 0) or 0
+    if n == 0 and type(link) == "string" and link ~= "" then
+      tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+      tip:ClearLines()
+      ok = pcall(tip.SetHyperlink, tip, link)
+      n = ok and (tip:NumLines() or 0) or 0
+    end
+    for i = 1, n do
+      local left = _G["PadBagScanTooltipTextLeft" .. i]
+      local right = _G["PadBagScanTooltipTextRight" .. i]
+      local lt = left and left:GetText()
+      local rt = (right and right:IsShown()) and right:GetText() or nil
+      lt = (Compat.IsReadable(lt) and type(lt) == "string") and lt or ""
+      rt = (Compat.IsReadable(rt) and type(rt) == "string") and rt or ""
+      if lt ~= "" or rt ~= "" then
+        local lr, lg, lb = nil, nil, nil
+        if left and type(left.GetTextColor) == "function" then
+          lr, lg, lb = left:GetTextColor()
+        end
+        local rr, rg, rb = nil, nil, nil
+        if rt ~= "" and right and type(right.GetTextColor) == "function" then
+          rr, rg, rb = right:GetTextColor()
+        end
+        lines[#lines + 1] = { lt = lt, lr = lr, lg = lg, lb = lb, rt = rt, rr = rr, rg = rg, rb = rb }
+      end
+    end
+  end
+
+  return lines
+end
+
+local function inspectTooltipState(lines, link)
+  local spellKnown = _G.ITEM_SPELL_KNOWN
+  local toyStr = _G.TOY
+  local cosmeticStr = _G.ITEM_COSMETIC
+  local notScrap = _G.ITEM_SCRAPABLE_NOT
+  local noUnequip = _G.CANNOT_UNEQUIP_COMBAT
+  local notDisenchant = _G.ITEM_DISENCHANT_NOT_DISENCHANTABLE
+  local petPrefix = getPetKnownPrefix()
+
+  local isKnown = false
+  local isUnusable = false
+  local count = #lines
+  for i = 2, count do
+    local row = lines[i]
+    local text = stripColor(row.lt)
+    local rtext = stripColor(row.rt)
+    if text ~= "" then
+      if spellKnown and text == spellKnown then
+        isKnown = true
+      elseif petPrefix ~= "" and text:find(petPrefix, 1, true) then
+        isKnown = true
+      elseif toyStr and spellKnown and text == toyStr and lines[i + 2] and stripColor(lines[i + 2].lt) == spellKnown then
+        isKnown = true
+      elseif cosmeticStr and text == cosmeticStr and link
+          and type(C_TransmogCollection) == "table"
+          and type(C_TransmogCollection.PlayerHasTransmogByItemInfo) == "function" then
+        local ok, has = pcall(C_TransmogCollection.PlayerHasTransmogByItemInfo, link)
+        if ok and has == true then isKnown = true end
+      end
+
+      if not isKnown and isRedColor(row.lr, row.lg, row.lb)
+          and text ~= spellKnown and text ~= notScrap and text ~= noUnequip and text ~= notDisenchant then
+        isUnusable = true
+      end
+    end
+    if rtext ~= "" and isRedColor(row.rr, row.rg, row.rb) then
+      isUnusable = true
+    end
+  end
+
+  return isKnown, isUnusable
+end
+
+local function cacheVisualState(key, val)
+  if not key then return end
+  if stateCacheCount >= 512 then
+    Compat.InvalidateKnownCache()
+  end
+  if stateCache[key] == nil then stateCacheCount = stateCacheCount + 1 end
+  stateCache[key] = val
+end
+
+local function computeBagItemVisualKind(bag, slot, rec)
+  if not needsTooltipVisualScan(rec) then return "normal" end
+  local link = rec.link
+  local itemID = rec.itemID
+  local cacheKey = link or itemID
+  if cacheKey and stateCache[cacheKey] ~= nil then
+    return stateCache[cacheKey]
+  end
+
+  -- 1. Caged Battle Pet
+  if type(link) == "string" and link:find("|Hbattlepet:", 1, true) then
+    local speciesID = tonumber(link:match("|Hbattlepet:(%d+)"))
+    if speciesID and type(C_PetJournal) == "table" and type(C_PetJournal.GetNumCollectedInfo) == "function" then
+      local ok, num = pcall(C_PetJournal.GetNumCollectedInfo, speciesID)
+      if ok and (tonumber(num) or 0) > 0 then
+        cacheVisualState(cacheKey, "known")
+        return "known"
+      end
+    end
+    cacheVisualState(cacheKey, "normal")
+    return "normal"
+  end
+
+  -- 2. Toy Box
+  if itemID and type(PlayerHasToy) == "function" then
+    local ok, has = pcall(PlayerHasToy, itemID)
+    if ok and has == true then
+      cacheVisualState(cacheKey, "known")
+      return "known"
+    end
+  end
+
+  -- 3. Retail Housing Decor
+  if rec.classID == 20 and link and type(C_HousingCatalog) == "table"
+      and type(C_HousingCatalog.GetCatalogEntryInfoByItem) == "function" then
+    local ok, info = pcall(C_HousingCatalog.GetCatalogEntryInfoByItem, link, true)
+    if ok and type(info) == "table" and type(info.entryID) == "table"
+        and type(Enum) == "table" and type(Enum.HousingCatalogEntrySubtype) == "table" then
+      local st = info.entryID.entrySubtype
+      local sub = Enum.HousingCatalogEntrySubtype
+      if st == sub.OwnedUnmodifiedStack or st == sub.OwnedModifiedStack then
+        cacheVisualState(cacheKey, "known")
+        return "known"
+      end
+    end
+  end
+
+  -- 4. Tooltip scan (Already Known + Unusable red requirement lines)
+  local lines = scanBagTooltipLines(bag, slot, link)
+  local gotLines = (#lines > 0)
+  local isKnown, isUnusable = false, false
+  if gotLines then
+    isKnown, isUnusable = inspectTooltipState(lines, link)
+  end
+
+  -- 5. Companion Pet / Mount journal fallback (Classic/Forever/TBC/Retail)
+  if not isKnown and rec.classID == 15 and rec.name and rec.name ~= "" then
+    local scid = tonumber(rec.subClassID) or 0
+    if scid == 2 then
+      if type(C_PetJournal) == "table" and type(C_PetJournal.GetNumPets) == "function" and type(C_PetJournal.GetPetInfoByIndex) == "function" then
+        local okN, _, numOwned = pcall(C_PetJournal.GetNumPets)
+        numOwned = okN and tonumber(numOwned) or 0
+        for i = 1, numOwned do
+          local okP, _, _, owned, _, _, _, _, speciesName, icon = pcall(C_PetJournal.GetPetInfoByIndex, i)
+          if okP and owned and icon == rec.icon and type(speciesName) == "string" and rec.name:find(speciesName, 1, true) then
+            isKnown = true
+            break
+          end
+        end
+      elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
+        local okN, num = pcall(GetNumCompanions, "CRITTER")
+        num = okN and tonumber(num) or 0
+        for i = 1, num do
+          local okC, _, creatureName, _, icon = pcall(GetCompanionInfo, "CRITTER", i)
+          if okC and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
+            isKnown = true
+            break
+          end
+        end
+      end
+    elseif scid == 5 then
+      if type(C_MountJournal) == "table" and type(C_MountJournal.GetNumMounts) == "function" and type(C_MountJournal.GetDisplayedMountInfo) == "function" then
+        local okN, num = pcall(C_MountJournal.GetNumMounts)
+        num = okN and tonumber(num) or 0
+        for i = 1, num do
+          local okM, creatureName, _, icon, _, _, _, _, _, _, _, isCollected = pcall(C_MountJournal.GetDisplayedMountInfo, i)
+          if okM and isCollected and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
+            isKnown = true
+            break
+          end
+        end
+      elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
+        local okN, num = pcall(GetNumCompanions, "MOUNT")
+        num = okN and tonumber(num) or 0
+        for i = 1, num do
+          local okC, _, creatureName, _, icon = pcall(GetCompanionInfo, "MOUNT", i)
+          if okC and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
+            isKnown = true
+            break
+          end
+        end
+      end
+    end
+  end
+
+  local result = isKnown and "known" or (isUnusable and "unusable" or "normal")
+  if gotLines or result ~= "normal" then
+    cacheVisualState(cacheKey, result)
+  end
+  return result
+end
+
+-- Returns kind ("known"|"unusable"|nil), r, g, b, monochrome
+function Compat.GetBagItemIconTint(bag, slot, rec)
+  local kind = computeBagItemVisualKind(bag, slot, rec)
+  if kind == "known" then
+    local r, g, b, mono = Compat.GetAlreadyKnownColor()
+    if r then return "known", r, g, b, mono end
+    return nil
+  elseif kind == "unusable" then
+    return "unusable", 1.0, 0.125, 0.125, false
+  end
+  return nil
+end
+
+function Compat.GetAlreadyKnownTint(bag, slot, rec)
+  local kind, r, g, b, mono = Compat.GetBagItemIconTint(bag, slot, rec)
+  if kind == "known" then return r, g, b, mono end
+  return nil
+end
+
+function Compat.DebugPrintKnown()
+  local r, g, b, mono = Compat.GetAlreadyKnownColor()
+  ns.Print(string.format("AlreadyKnown loaded=%s color=%s mono=%s",
+    tostring(Compat.IsAlreadyKnownAddonLoaded()),
+    r and string.format("%.2f,%.2f,%.2f", r, g, b) or "none",
+    tostring(mono)))
+  for _, bag in ipairs(Compat.GetPlayerBagIDs(false)) do
+    local n = Compat.GetBagNumSlots(bag)
+    for slot = 1, n do
+      local rec = ns.Engine and ns.Engine:BuildSlotRecord(bag, slot, nil)
+      if rec and not rec.empty and needsTooltipVisualScan(rec) then
+        local kind = computeBagItemVisualKind(bag, slot, rec)
+        if kind ~= "normal" or rec.classID == 9 then
+          local lines = scanBagTooltipLines(bag, slot, rec.link)
+          ns.Print(string.format("  [%d:%d] %s (class=%s) -> %s (%d lines)",
+            bag, slot, tostring(rec.name), tostring(rec.classID), tostring(kind), #lines))
+        end
+      end
+    end
+  end
 end
 
 ------------------------------------------------------------------------

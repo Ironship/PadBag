@@ -3134,7 +3134,14 @@ function Panel:Refresh()
 
         if not rec.empty then
           s.pbIcon:SetTexture(rec.icon)
-          s.pbIcon:SetDesaturated(rec.locked == true)
+          local tintKind, tintR, tintG, tintB, tintMono = ns.Compat.GetBagItemIconTint(rec.bag, rec.slot, rec)
+          if tintKind then
+            s.pbIcon:SetDesaturated((rec.locked == true) or (tintMono == true))
+            s.pbIcon:SetVertexColor(tintR, tintG, tintB, 1.0)
+          else
+            s.pbIcon:SetDesaturated(rec.locked == true)
+            s.pbIcon:SetVertexColor(1.0, 1.0, 1.0, 1.0)
+          end
           s.pbIcon:SetAlpha(rec.locked and 0.55 or 1.0)
           s.pbIcon:Show()
           s.pbCount:SetText(rec.count > 1 and tostring(rec.count) or "")
@@ -3161,9 +3168,15 @@ function Panel:Refresh()
           end
           if type(skin.SetBackdropColor) == "function" then
             skin:SetBackdropColor(unpack(COLOR.slotBg))
-            skin:SetBackdropBorderColor(qualityBorder(rec.quality))
+            if tintKind == "known" then
+              skin:SetBackdropBorderColor(tintR, tintG, tintB, 1.0)
+            else
+              skin:SetBackdropBorderColor(qualityBorder(rec.quality))
+            end
           end
         else
+          s.pbIcon:SetVertexColor(1.0, 1.0, 1.0, 1.0)
+          s.pbIcon:SetDesaturated(false)
           s.pbIcon:Hide()
           s.pbCount:SetText("")
           s.pbIlvl:SetText("")

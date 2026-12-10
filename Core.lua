@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.7"
+ns.VERSION = "0.1.8"
 
 local DEFAULTS = {
   enabled = true,
@@ -255,6 +255,17 @@ local registeredEvents = {
   "PLAYER_REGEN_ENABLED",
   "INPUT_DEVICE_INTERFACE_TRANSITION",
   "GAME_PAD_ACTIVE_CHANGED",
+  "LEARNED_SPELL_IN_TAB",
+  "NEW_RECIPE_LEARNED",
+  "TRADE_SKILL_UPDATE",
+  "SKILL_LINES_CHANGED",
+  "PLAYER_LEVEL_UP",
+  "PLAYER_SPECIALIZATION_CHANGED",
+  "NEW_PET_ADDED",
+  "NEW_MOUNT_ADDED",
+  "NEW_TOY_ADDED",
+  "COMPANION_LEARNED",
+  "TRANSMOG_COLLECTION_UPDATED",
 }
 
 for _, ev in ipairs(registeredEvents) do
@@ -382,6 +393,24 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if not ns.Compat.InCombat() and ns.Panel and ns.Panel.Create and not ns.Panel.frame then
       ns.Panel:Create()
     end
+    -- Hook AlreadyKnown slash command & color picker so /ak <color> updates PadBag live.
+    if not ns._akHooked and ns.Compat.IsAlreadyKnownAddonLoaded and ns.Compat.IsAlreadyKnownAddonLoaded() then
+      ns._akHooked = true
+      if type(hooksecurefunc) == "function" and type(SlashCmdList) == "table" and type(SlashCmdList.ALREADYKNOWN) == "function" then
+        hooksecurefunc(SlashCmdList, "ALREADYKNOWN", function()
+          if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+            ns.Panel:RequestRefresh()
+          end
+        end)
+      end
+      if type(_G.ColorPickerFrame) == "table" and type(_G.ColorPickerFrame.HookScript) == "function" then
+        _G.ColorPickerFrame:HookScript("OnHide", function()
+          if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+            ns.Panel:RequestRefresh()
+          end
+        end)
+      end
+    end
     return
   end
 
@@ -491,6 +520,19 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
+  if event == "LEARNED_SPELL_IN_TAB" or event == "NEW_RECIPE_LEARNED" or event == "TRADE_SKILL_UPDATE"
+      or event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "PLAYER_SPECIALIZATION_CHANGED"
+      or event == "NEW_PET_ADDED" or event == "NEW_MOUNT_ADDED" or event == "NEW_TOY_ADDED"
+      or event == "COMPANION_LEARNED" or event == "TRANSMOG_COLLECTION_UPDATED" then
+    if ns.Compat and ns.Compat.InvalidateKnownCache then
+      ns.Compat.InvalidateKnownCache()
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
     if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
       ns.Compat.SetLiveGamepadActive(arg1)
@@ -587,6 +629,8 @@ SlashCmdList.PADBAG = function(msg)
     if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(true) end
   elseif cmd == "pad" then
     if ns.Gamepad and ns.Gamepad.DebugPrint then ns.Gamepad:DebugPrint() end
+  elseif cmd == "ak" or cmd == "known" then
+    if ns.Compat and ns.Compat.DebugPrintKnown then ns.Compat.DebugPrintKnown() end
   else
     ns.Print(ns.L("chatHelp"))
   end
