@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- **Item Slot Mouse Hover Highlight**:
+  - Added a crisp 2px golden hover border and soft additive icon sheen across all live inventory bag slots (layered cleanly above `pbSkin` and below `pbOverlayHost` upgrade arrows), Alts tab item slots, and bottom bag selector buttons so hovered items stand out immediately.
+- **Item Menu Popup Layering Fix**:
+  - Raised `PadBagItemMenu` to `DIALOG` strata (`SetFixedFrameStrata(true)` + `Raise()`) above its `HIGH` click-outside catcher so `SetToplevel(true)` can never push the menu underneath its catcher.
+
 ## 0.1.8
 
 - **AlreadyKnown Compatibility & Unusable Item Tinting**:
