@@ -132,7 +132,9 @@ function ns.SaveCurrentCharacterSnapshot()
           icon = info.icon,
           count = info.count,
           quality = info.quality,
-          name = type(itemName) == "string" and itemName or nil,
+          name = (type(itemName) == "string" and itemName ~= "" and itemName)
+            or (type(info.link) == "string" and info.link:match("%[(.-)%]"))
+            or ("Item #" .. tostring(info.itemID)),
           bag = bag,
           slot = slot,
         }
@@ -140,6 +142,12 @@ function ns.SaveCurrentCharacterSnapshot()
     end
   end
 
+  -- Guard against wiping cached bags during early loading screens before container data arrives
+  if totalSlots <= 0 then return end
+
+  ns._bagDirty = false
+  ns._snapQueued = false
+  ns._cacheRev = (ns._cacheRev or 0) + 1
   ns.db.chars[key][name] = {
     class = classToken,
     money = (type(GetMoney) == "function" and GetMoney()) or 0,
@@ -243,6 +251,7 @@ local registeredEvents = {
   "ADDON_LOADED",
   "PLAYER_LOGIN",
   "PLAYER_ENTERING_WORLD",
+  "PLAYER_LOGOUT",
   "BAG_UPDATE_DELAYED",
   "BAG_UPDATE_COOLDOWN",
   "ITEM_LOCK_CHANGED",
@@ -285,9 +294,10 @@ for _, ev in ipairs(registeredEvents) do
 end
 
 local function debouncedSnapshot()
+  ns._bagDirty = true
   if ns._snapQueued then return end
   ns._snapQueued = true
-  ns.ScheduleOnce("pb_snapshot", 0.6, function()
+  ns.ScheduleOnce("pb_snapshot", 0.35, function()
     ns._snapQueued = false
     ns.SaveCurrentCharacterSnapshot()
   end)
@@ -432,7 +442,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "BAG_UPDATE_DELAYED" or event == "ITEM_LOCK_CHANGED" then
+  if event == "PLAYER_LOGOUT" then
+    if ns._bagDirty or ns._snapQueued then
+      ns.SaveCurrentCharacterSnapshot()
+    end
+    return
+  end
+
+  if event == "BAG_UPDATE_DELAYED" then
     debouncedSnapshot()
     if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
@@ -441,7 +458,37 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "BAG_UPDATE_COOLDOWN" or event == "PLAYER_MONEY" or event == "CURRENCY_DISPLAY_UPDATE" or event == "CURSOR_CHANGED" then
+  if event == "ITEM_LOCK_CHANGED" then
+    if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "bags" then
+      ns.Panel:RequestRefresh()
+    end
+    return
+  end
+
+  if event == "BAG_UPDATE_COOLDOWN" then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "bags" then
+      if ns.Panel.RefreshCooldowns then
+        ns.Panel:RefreshCooldowns()
+      else
+        ns.Panel:RequestRefresh()
+      end
+    end
+    return
+  end
+
+  if event == "CURSOR_CHANGED" then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.RefreshCursorUI then
+        ns.Panel:RefreshCursorUI()
+      else
+        ns.Panel:RequestRefresh()
+      end
+    end
+    return
+  end
+
+  if event == "PLAYER_MONEY" or event == "CURRENCY_DISPLAY_UPDATE" then
     if event == "PLAYER_MONEY" then debouncedSnapshot() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       ns.Panel:RequestRefresh()
@@ -473,6 +520,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "BANKFRAME_CLOSED" then
+    if ns._bagDirty or ns._snapQueued then ns.SaveCurrentCharacterSnapshot() end
     handleContextClose("bank")
     return
   end
@@ -483,6 +531,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "MAIL_CLOSED" then
+    if ns._bagDirty or ns._snapQueued then ns.SaveCurrentCharacterSnapshot() end
     handleContextClose("mail")
     return
   end
@@ -574,6 +623,10 @@ end)
 
 function ns.GetCachedBagItems(charName)
   ensureDB()
+  -- Atomic flush: never serve stale bag data for the live character during cross-source reads!
+  if ns._bagDirty or ns._snapQueued then
+    ns.SaveCurrentCharacterSnapshot()
+  end
   local out = {}
   local bucket = ns.db and ns.db.chars and ns.db.chars[ns.RealmKey()] or {}
   local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
@@ -599,6 +652,14 @@ function ns.GetCachedBagItems(charName)
   return out
 end
 
+function ns.GetCacheRev()
+  if ns._bagDirty or ns._snapQueued then
+    ns.SaveCurrentCharacterSnapshot()
+  end
+  local b = ns.db and ns.db.chars and ns.db.chars[ns.RealmKey()]
+  return tostring(ns._cacheRev or 0) .. ":" .. tostring(b)
+end
+
 _G.PadBagAPI = {
   Open = function(yieldPad)
     ensureDB()
@@ -618,6 +679,9 @@ _G.PadBagAPI = {
   end,
   GetCachedItems = function(charName)
     return ns.GetCachedBagItems(charName)
+  end,
+  GetCacheRev = function()
+    return ns.GetCacheRev()
   end,
   AutoOpenAllowed = function(context)
     ensureDB()

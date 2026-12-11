@@ -2623,68 +2623,76 @@ function Panel:LayoutPanes(displayEntries, groups)
         self.leftOuter:SetPoint("BOTTOMRIGHT", self.frame, "BOTTOMRIGHT", -10, 44)
       end
     end
-    if self.altsUI and self.altsUI.altView and self.altsLeft then
+    if isAlts and self.altsUI and self.altsUI.altView and self.altsLeft then
       local lw = (curRightW > 0) and (winW - 20 - curRightW - 10 - 14) or (winW - 20 - 14)
       local fbH = 0
       if self.altsUI.altView.filterBar and self.altsUI.altView.filterChecks then
         fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, lw)
       end
-      if self.altsUI.altView.title then
-        self.altsUI.altView.title:ClearAllPoints()
-        if fbH > 0 then
-          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
-          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
-        else
-          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
-          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
+      local altSig = string.format("%d:%d:%d:%d", winW, winH, curRightW, fbH)
+      if self._lastAltLayoutSig ~= altSig then
+        self._lastAltLayoutSig = altSig
+        if self.altsUI.altView.title then
+          self.altsUI.altView.title:ClearAllPoints()
+          if fbH > 0 then
+            self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
+            self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
+          else
+            self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
+            self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
+          end
         end
-      end
-      local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
-      local subGap = 4
-      local targetCell = (curRightW > 0) and 34 or 36
-      local maxCols = (curRightW > 0) and 9 or 16
-      local altCols = math.max(5, math.min(maxCols, math.floor((lw + subGap) / (targetCell + subGap))))
-      local subSlot = math.max(26, math.min(40, math.floor((lw - subGap * (altCols - 1)) / altCols)))
-      local totalW = subSlot * altCols + subGap * (altCols - 1)
-      local startX = math.max(0, math.floor((lw - totalW) / 2))
-      local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
-      local altRows = math.max(3, math.min(10, math.floor((availH + subGap) / (subSlot + subGap))))
-      local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
-      self.altSlotsPerPage = perPage
-      for i, s in ipairs(self.altsUI.altView.slots) do
-        if i <= perPage then
-          local col = (i - 1) % altCols
-          local row = math.floor((i - 1) / altCols)
-          s:ClearAllPoints()
-          s:SetSize(subSlot, subSlot)
-          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(topGridY + row * (subSlot + subGap)))
-        else
-          s:Hide()
+        local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
+        local subGap = 4
+        local targetCell = (curRightW > 0) and 34 or 36
+        local maxCols = (curRightW > 0) and 9 or 16
+        local altCols = math.max(5, math.min(maxCols, math.floor((lw + subGap) / (targetCell + subGap))))
+        local subSlot = math.max(26, math.min(40, math.floor((lw - subGap * (altCols - 1)) / altCols)))
+        local totalW = subSlot * altCols + subGap * (altCols - 1)
+        local startX = math.max(0, math.floor((lw - totalW) / 2))
+        local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
+        local altRows = math.max(3, math.min(10, math.floor((availH + subGap) / (subSlot + subGap))))
+        local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
+        self.altSlotsPerPage = perPage
+        for i, s in ipairs(self.altsUI.altView.slots) do
+          if i <= perPage then
+            local col = (i - 1) % altCols
+            local row = math.floor((i - 1) / altCols)
+            s:ClearAllPoints()
+            s:SetSize(subSlot, subSlot)
+            s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(topGridY + row * (subSlot + subGap)))
+          else
+            s:Hide()
+          end
         end
       end
     end
-    if self.searchUI and self.searchLeft then
+    if isSearch and self.searchUI and self.searchLeft then
       local lw = winW - 20 - SEARCH_RIGHT_W - 10 - 14
       local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, lw)
-      local topGridY = 16 + 4 + 22 + 4 + fbH + 6
-      local subGap = 4
-      local sCols = math.max(5, math.min(9, math.floor((lw + subGap) / (34 + subGap))))
-      local sSlot = math.max(26, math.min(40, math.floor((lw - subGap * (sCols - 1)) / sCols)))
-      local totalW = sSlot * sCols + subGap * (sCols - 1)
-      local startX = math.max(0, math.floor((lw - totalW) / 2))
-      local availH = math.max(120, winH - 125 - 14 - topGridY - 28)
-      local sRows = math.max(3, math.min(8, math.floor((availH + subGap) / (sSlot + subGap))))
-      local perPage = math.min(#self.searchUI.slots, sCols * sRows)
-      self.searchSlotsPerPage = perPage
-      for i, s in ipairs(self.searchUI.slots) do
-        if i <= perPage then
-          local col = (i - 1) % sCols
-          local row = math.floor((i - 1) / sCols)
-          s:ClearAllPoints()
-          s:SetSize(sSlot, sSlot)
-          s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + subGap), -(topGridY + row * (sSlot + subGap)))
-        else
-          s:Hide()
+      local searchSig = string.format("%d:%d:%d", winW, winH, fbH)
+      if self._lastSearchLayoutSig ~= searchSig then
+        self._lastSearchLayoutSig = searchSig
+        local topGridY = 16 + 4 + 22 + 4 + fbH + 6
+        local subGap = 4
+        local sCols = math.max(5, math.min(9, math.floor((lw + subGap) / (34 + subGap))))
+        local sSlot = math.max(26, math.min(40, math.floor((lw - subGap * (sCols - 1)) / sCols)))
+        local totalW = sSlot * sCols + subGap * (sCols - 1)
+        local startX = math.max(0, math.floor((lw - totalW) / 2))
+        local availH = math.max(120, winH - 125 - 14 - topGridY - 28)
+        local sRows = math.max(3, math.min(8, math.floor((availH + subGap) / (sSlot + subGap))))
+        local perPage = math.min(#self.searchUI.slots, sCols * sRows)
+        self.searchSlotsPerPage = perPage
+        for i, s in ipairs(self.searchUI.slots) do
+          if i <= perPage then
+            local col = (i - 1) % sCols
+            local row = math.floor((i - 1) / sCols)
+            s:ClearAllPoints()
+            s:SetSize(sSlot, sSlot)
+            s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + subGap), -(topGridY + row * (sSlot + subGap)))
+          else
+            s:Hide()
+          end
         end
       end
     end
@@ -3497,6 +3505,29 @@ function Panel:UpdatePromptBar()
   end
 end
 
+function Panel:RefreshCooldowns()
+  if not (self.frame and self.frame:IsShown() and self.activeTab == "bags" and self.bagsUI) then return end
+  for _, s in ipairs(self.bagsUI.slots or {}) do
+    if s.pbCooldown and s.pbHasItem and s.pbBag ~= nil and s.pbSlot ~= nil then
+      local cdStart, cdDur, cdEn = ns.Compat.GetBagItemCooldown(s.pbBag, s.pbSlot)
+      if cdEn and cdEn ~= 0 and (cdStart or 0) > 0 and (cdDur or 0) > 0 then
+        s.pbCooldown:SetCooldown(cdStart, cdDur)
+        s.pbCooldown:Show()
+      else
+        s.pbCooldown:Hide()
+      end
+    end
+  end
+end
+
+function Panel:RefreshCursorUI()
+  if not (self.frame and self.frame:IsShown()) then return end
+  if self.activeTab == "bags" and self.bagsUI then
+    self:UpdateInspector(self.inspectedItem)
+  end
+  self:UpdateTrayText()
+end
+
 function Panel:RequestRefresh()
   if not (self.frame and self.frame:IsShown()) then return end
   if self._refreshQueued then return end
@@ -3518,8 +3549,11 @@ function Panel:Refresh()
   local tab = self.activeTab or "bags"
   local showPad = ns.Compat.ShouldShowGamepadHints()
 
-  local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
-  local entries, stats = ns.Engine:Scan(self.filterBagID, self.filterCat, self.searchText, showEmpty)
+  local entries, stats
+  if tab == "bags" then
+    local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
+    entries, stats = ns.Engine:Scan(self.filterBagID, self.filterCat, self.searchText, showEmpty)
+  end
   local money = (type(GetMoney) == "function" and GetMoney()) or 0
 
   -- Bottom summary stats (moved from top into the unified bottom footer!)
