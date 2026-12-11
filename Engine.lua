@@ -581,6 +581,12 @@ function Engine:ContextTransfer(bag, slot)
       return true
     end
   end
+  if ctx == "mail" and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+    local ok, attached = pcall(_G.PadMailAPI.AttachBagSlot, bag, slot)
+    if ok and attached then
+      return true
+    end
+  end
   if ctx == "merchant" or ctx == "bank" or ctx == "mail" or ctx == "trade" then
     ns.Compat.UseBagItemUnsafe(bag, slot)
     ns.Compat.PlaySound(ctx == "merchant" and "coin" or "click")

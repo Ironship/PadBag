@@ -5,6 +5,7 @@
 ## Version: 0.1.9
 ## Category: Inventory
 ## SavedVariables: PadBagDB
+## OptionalDeps: ConsolePort
 ## IconTexture: Interface\Icons\INV_Misc_Bag_08
 ## AddonCompartmentFunc: PadBag_OnAddonCompartmentClick
 ## X-Website: https://github.com/Ironship/PadBag

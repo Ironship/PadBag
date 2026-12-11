@@ -229,6 +229,9 @@ end
 
 function Gamepad:DispatchKey(key)
   if shouldYieldPad() then return false end
+  if ns.Compat and ns.Compat.NotifyInputActivity then
+    ns.Compat.NotifyInputActivity(true)
+  end
   local canonical = HANDLED_KEYS[key] or key
   local now = GetTime()
   if self.lastKey == canonical and (now - (self.lastKeyTime or 0)) < 0.03 then
@@ -260,6 +263,9 @@ function Gamepad:EnsureCatcher()
     if type(c.EnableGamePadButton) == "function" then
       c:SetScript("OnGamePadButtonDown", function(selfFrame, key)
         if ns.Compat.InCombat() then return end
+        if ns.Compat and ns.Compat.NotifyInputActivity then
+          ns.Compat.NotifyInputActivity(true)
+        end
         local handled = false
         local editFocus = focusedPadBagEditBox()
         if editFocus then
@@ -562,11 +568,25 @@ function Gamepad:HookBlockingOverlays()
   end
 end
 
+function Gamepad:SyncPassiveDetectors()
+  local canDetect = (not ns.Compat.InCombat()) and (not ns.Compat.IsGamepadMode())
+  for frame in pairs(self.frames) do
+    if type(frame) == "table" and type(frame.EnableGamePadButton) == "function" then
+      local want = canDetect and isVisible(frame)
+      pcall(frame.EnableGamePadButton, frame, want)
+      if want and type(frame.SetPropagateKeyboardInput) == "function" then
+        pcall(frame.SetPropagateKeyboardInput, frame, true)
+      end
+    end
+  end
+end
+
 function Gamepad:SyncBridge()
   self:HookOnScreenKeyboard()
   self:HookBlockingOverlays()
   if ns.Compat.InCombat() then
     self:SyncCatcher(false, false)
+    self:SyncPassiveDetectors()
     return
   end
   local target = self:ActiveTarget()
@@ -578,6 +598,7 @@ function Gamepad:SyncBridge()
   local wanted = isPad and (not shouldYieldPad())
   local wantedEscapeOnly = isPad and (not wanted) and (focusedPadBagEditBox() ~= nil)
   self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
+  self:SyncPassiveDetectors()
   if wanted then
     local pad = self:EnsureBridge()
     if pad then
@@ -969,6 +990,17 @@ end
 function Gamepad:Attach(frame, handler)
   self.frames[frame] = handler
   self:RegisterConsolePort(frame)
+  if type(frame.EnableGamePadButton) == "function" and type(frame.HookScript) == "function" then
+    frame:HookScript("OnGamePadButtonDown", function(selfFrame)
+      if ns.Compat.InCombat() then return end
+      if type(selfFrame.SetPropagateKeyboardInput) == "function" then
+        pcall(selfFrame.SetPropagateKeyboardInput, selfFrame, true)
+      end
+      if ns.Compat and ns.Compat.NotifyInputActivity then
+        ns.Compat.NotifyInputActivity(true)
+      end
+    end)
+  end
   frame:HookScript("OnHide", function(f)
     if self.selectedHost == f then self:ClearSelection() end
     self:SyncBridge()

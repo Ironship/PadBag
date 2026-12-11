@@ -19,6 +19,16 @@ local Panel = {
   selectedAlt = nil,
   altPageNum = 1,
   altSearch = "",
+  altUnifyChars = false,
+  altIncBanks = true,
+  altIncMail = true,
+  searchQuery = "",
+  searchGridPage = 1,
+  searchListPage = 1,
+  searchIncBags = true,
+  searchIncBanks = true,
+  searchIncMail = true,
+  searchUnifyChars = true,
   currPageNum = 1,
   deleteArmedUntil = 0,
   deleteArmedKey = nil,
@@ -33,14 +43,16 @@ local DUAL_WIN_WIDTH = 680
 local DUAL_WIN_HEIGHT = 474
 local RIGHT_PANE_W = 276
 local ALTS_RIGHT_W = 216
+local SEARCH_RIGHT_W = 248
 local MAX_BAG_SLOTS = 200
 local ALTS_PER_PAGE = 6
 local CURR_PER_PAGE = 7
+local SEARCH_RESULTS_PER_PAGE = 5
 
 local COLOR = {
   gold    = { 1.00, 0.85, 0.30, 1.00 },
   cream   = { 0.96, 0.92, 0.84, 1.00 },
-  muted   = { 0.68, 0.63, 0.54, 1.00 },
+  muted   = { 0.85, 0.80, 0.70, 1.00 },
   green   = { 0.36, 0.92, 0.42, 1.00 },
   amber   = { 1.00, 0.68, 0.18, 1.00 },
   red     = { 0.96, 0.34, 0.32, 1.00 },
@@ -53,8 +65,8 @@ local COLOR = {
   emptyBd = { 0.30, 0.22, 0.12, 0.65 },
   slotBg  = { 0.09, 0.07, 0.04, 0.96 },
   slotBd  = { 0.52, 0.41, 0.24, 1.00 },
-  ink     = { 0.24, 0.14, 0.04, 1.00 },
-  inkRule = { 0.30, 0.19, 0.08, 0.55 },
+  ink     = { 0.14, 0.08, 0.02, 1.00 },
+  inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
 
 local VALID_POINTS = {
@@ -142,6 +154,9 @@ local function makeWoWButton(parent, width, height, text, onClick)
   if type(btn.SetText) == "function" then btn:SetText(text or "") end
   ns.Fonts:Button(btn, height <= 22)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   btn:HookScript("OnEnter", function(self)
     if self.pbTip then
       Panel.hoverTip = self.pbTip
@@ -164,32 +179,15 @@ local function makeWoWButton(parent, width, height, text, onClick)
 end
 
 local function makeParchmentPane(parent)
-  local okTpl, pane = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
-  if not okTpl or type(pane) ~= "table" then pane = CreateFrame("Frame", nil, parent) end
-  if type(pane.SetBackdrop) == "function" then
-    pane:SetBackdrop({ edgeFile = WHITE, edgeSize = 1 })
-    pane:SetBackdropBorderColor(0.30, 0.22, 0.12, 1)
-  end
-  local bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
-  bg:SetPoint("TOPLEFT", 1, -1)
-  bg:SetPoint("BOTTOMRIGHT", -1, 1)
-  local okAtlas = type(bg.SetAtlas) == "function" and pcall(bg.SetAtlas, bg, "QuestBG-Parchment")
-  if not okAtlas then
-    bg:SetTexture("Interface\\QuestFrame\\QuestBG")
-    bg:SetTexCoord(0.02, 0.62, 0.02, 0.72)
-  end
-  bg:SetVertexColor(0.95, 0.90, 0.78, 1.0)
-  pane.parchment = bg
-  return pane
+  return ns.Compat.CreateParchmentPane(parent)
 end
 
 local function makeSection(parent, text)
   local row = CreateFrame("Frame", nil, parent)
   row:SetHeight(15)
-  row.label = ns.Fonts:String(row, "OVERLAY", "NormalSmall")
+  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
   row.label:SetPoint("LEFT", 0, 0)
   row.label:SetText(text)
-  row.label:SetTextColor(unpack(COLOR.ink))
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
   row.rule:SetHeight(1)
@@ -208,13 +206,10 @@ local function makeSearchBox(parent, placeholder, onChanged)
     box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1)
   end
 
-  local clearBtn = CreateFrame("Button", nil, box)
-  clearBtn:SetSize(20, 20)
-  clearBtn:SetPoint("RIGHT", -3, 0)
+  local clearBtn = ns.Compat.CreateClearButton(box, 16)
+  clearBtn:SetPoint("RIGHT", -4, 0)
   clearBtn.pbSkipPad = true
-  clearBtn.lbl = setShadow(ns.Fonts:String(clearBtn, "OVERLAY", "HighlightSmall"))
-  clearBtn.lbl:SetPoint("CENTER", 0, 0)
-  clearBtn.lbl:SetText("|cffc8bca6x|r")
+  clearBtn.pbPadFocus = false
   clearBtn:Hide()
 
   local mag = box:CreateTexture(nil, "ARTWORK")
@@ -243,6 +238,14 @@ local function makeSearchBox(parent, placeholder, onChanged)
 
   edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
   edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+  edit:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  edit:HookScript("OnKeyDown", function()
+    if ns.Compat and not ns.Compat.OnScreenKeyboardOpen() and ns.Compat.NotifyInputActivity then
+      ns.Compat.NotifyInputActivity(false)
+    end
+  end)
   edit:SetScript("OnEditFocusGained", function()
     if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(1, 0.85, 0.30, 1) end
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
@@ -282,7 +285,7 @@ local function makeSlotFrame(parent, size)
   slot.icon:SetPoint("TOPLEFT", 2, -2)
   slot.icon:SetPoint("BOTTOMRIGHT", -2, 2)
   slot.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-  slot.count = setShadow(ns.Fonts:String(slot, "OVERLAY", "HighlightSmall"))
+  slot.count = setShadow(ns.Fonts:String(slot, "OVERLAY", "Number"))
   slot.count:SetPoint("BOTTOMRIGHT", -2, 1)
   return slot
 end
@@ -408,6 +411,9 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
     if GameTooltip and self.pbTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -456,6 +462,9 @@ local function makeQuietToolBtn(parent, width, height, onClick)
     if GameTooltip and self.pbTip then GameTooltip:Hide() end
   end)
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   return btn
 end
 
@@ -488,6 +497,9 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
   btn.pbTipKey = tipKey
   btn.pbPadFocus = false
   btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
   btn:SetScript("OnEnter", function(selfBtn)
     local tip = ns.L(selfBtn.pbTipKey)
     Panel.hoverTip = tip
@@ -776,10 +788,14 @@ function Panel:GetCompanionInfo()
   if type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.IsShown) == "function" and _G.PadBankAPI.IsShown() then
     return "padbank", ns.L("ctx_bank")
   end
+  if (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsShown) == "function" and _G.PadMailAPI.IsShown())
+      or isBlizzFrameShown(_G.PadMailPanel) then
+    return "padmail", ns.L("ctx_mail")
+  end
   if isBlizzFrameShown(_G.MerchantFrame) or ns.merchantOpen then return "merchant", ns.L("ctx_merchant") end
   if isBlizzFrameShown(_G.TradeFrame) or ns.tradeOpen then return "trade", ns.L("ctx_trade") end
   if isBlizzFrameShown(_G.AuctionHouseFrame) or isBlizzFrameShown(_G.AuctionFrame) or ns.ahOpen then return "ah", ns.L("ctx_ah") end
-  if isBlizzFrameShown(_G.PadMailPanel) or isBlizzFrameShown(_G.MailFrame) or ns.mailOpen or (type(_G.PadMailAPI) == "table" and _G.PadMailAPI.IsShown and _G.PadMailAPI.IsShown()) then
+  if isBlizzFrameShown(_G.MailFrame) or ns.mailOpen then
     return "mail", ns.L("ctx_mail")
   end
   if isBlizzFrameShown(_G.BankFrame) or ns.bankOpen then return "bank", ns.L("ctx_bank") end
@@ -806,32 +822,6 @@ function Panel:SavePosition()
   end
 end
 
-local function clampFrameToViewport(f, leftMargin, rightMargin, topMargin, bottomMargin)
-  if type(f) ~= "table" or type(f.GetLeft) ~= "function" then return end
-  if type(UIParent) ~= "table" or type(UIParent.GetWidth) ~= "function" then return end
-  local scale = (type(f.GetScale) == "function" and f:GetScale()) or 1
-  if scale <= 0 then scale = 1 end
-  local sw = (UIParent:GetWidth() or 1366) / scale
-  local sh = (UIParent:GetHeight() or 768) / scale
-  local l, r, t, b = f:GetLeft(), f:GetRight(), f:GetTop(), f:GetBottom()
-  if not (l and r and t and b) then return end
-  local dx, dy = 0, 0
-  if l < leftMargin then
-    dx = leftMargin - l
-  elseif r > (sw - rightMargin) then
-    dx = (sw - rightMargin) - r
-  end
-  if b < bottomMargin then
-    dy = bottomMargin - b
-  elseif t > (sh - topMargin) then
-    dy = (sh - topMargin) - t
-  end
-  if dx ~= 0 or dy ~= 0 then
-    f:ClearAllPoints()
-    f:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", math.floor(l + dx), math.floor(b + dy))
-  end
-end
-
 function Panel:ApplyPosition()
   local f = self.frame
   if not f then return end
@@ -841,31 +831,39 @@ function Panel:ApplyPosition()
   local p = ns.db and ns.db.panelPos
   if type(p) == "table" and VALID_POINTS[p.point] and type(p.x) == "number" and type(p.y) == "number" then
     f:SetPoint(p.point, UIParent, VALID_POINTS[p.relPoint] and p.relPoint or p.point, p.x, p.y)
-    clampFrameToViewport(f, 48, 8, 8, 48)
+    ns.Compat.ClampFrameToViewport(f, 48, 8, 8, 48)
     return
   end
   -- Smart viewport-aware side-by-side docking: reserves room for PadBag's 42px Left Side Tabs
-  -- and stays cleanly on-screen alongside PadBank, Merchant, Trade, Mail, AH, or Character!
+  -- and stays cleanly on-screen alongside PadBank, PadMail, Merchant, Trade, Mail, AH, or Character!
   local compKind = self:GetCompanionInfo()
   local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
   local bagW = (f:GetWidth() or WIN_WIDTH) * scale
-  if compKind == "padbank" and type(_G.PadBankPanel) == "table" and type(_G.PadBankPanel.IsShown) == "function" and _G.PadBankPanel:IsShown() then
-    local bf = _G.PadBankPanel
-    local bScale = (type(bf.GetScale) == "function" and bf:GetScale()) or 1
-    if bScale <= 0 then bScale = 1 end
-    local bankRightPx = nil
-    if type(bf.GetRight) == "function" then
-      local br = bf:GetRight()
-      if type(br) == "number" then bankRightPx = br * bScale end
+  local suiteFrame = nil
+  local fallbackSuiteW = 620
+  if compKind == "padbank" and isBlizzFrameShown(_G.PadBankPanel) then
+    suiteFrame = _G.PadBankPanel
+    fallbackSuiteW = 620
+  elseif compKind == "padmail" and isBlizzFrameShown(_G.PadMailPanel) then
+    suiteFrame = _G.PadMailPanel
+    fallbackSuiteW = 724
+  end
+  if suiteFrame then
+    local cScale = (type(suiteFrame.GetScale) == "function" and suiteFrame:GetScale()) or 1
+    if cScale <= 0 then cScale = 1 end
+    local compRightPx = nil
+    if type(suiteFrame.GetRight) == "function" then
+      local cr = suiteFrame:GetRight()
+      if type(cr) == "number" then compRightPx = cr * cScale end
     end
-    local bankW = ((type(bf.GetWidth) == "function" and bf:GetWidth()) or 620) * bScale
+    local compW = ((type(suiteFrame.GetWidth) == "function" and suiteFrame:GetWidth()) or fallbackSuiteW) * cScale
     local gap = math.floor(52 * scale)
-    if not bankRightPx then
-      local startX = math.max(math.floor(48 * bScale), math.floor((screenW - (bankW + gap + bagW)) / 2))
-      bankRightPx = startX + bankW
+    if not compRightPx then
+      local startX = math.max(math.floor(48 * cScale), math.floor((screenW - (compW + gap + bagW)) / 2))
+      compRightPx = startX + compW
     end
     local maxLeft = math.max(math.floor(48 * scale), screenW - bagW - 8)
-    local leftPx = math.max(math.floor(48 * scale), math.min(maxLeft, bankRightPx + gap))
+    local leftPx = math.max(math.floor(48 * scale), math.min(maxLeft, compRightPx + gap))
     f:SetPoint("LEFT", UIParent, "LEFT", math.floor(leftPx / scale), 20)
   elseif compKind then
     local desiredPx = math.floor(screenW * 0.5) + math.floor(46 * scale)
@@ -875,7 +873,7 @@ function Panel:ApplyPosition()
   else
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
   end
-  clampFrameToViewport(f, 48, 8, 8, 48)
+  ns.Compat.ClampFrameToViewport(f, 48, 8, 8, 48)
 end
 
 function Panel:EnsureCompanionReturnCatcher()
@@ -927,15 +925,16 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
     self.frame.pbPadActive = false
     ns.Gamepad:ClearSelection()
     ns.Gamepad:SyncFramePad()
-    if compKind == "padbank" then
+    if compKind == "padbank" or compKind == "padmail" then
       if self.compReturnCatcher and self.compReturnCatcher:IsShown() then
         if not ns.Compat.InCombat() and type(self.compReturnCatcher.EnableGamePadButton) == "function" then
           pcall(self.compReturnCatcher.EnableGamePadButton, self.compReturnCatcher, false)
         end
         self.compReturnCatcher:Hide()
       end
-      if not skipBankNotify and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.Focus) == "function" then
-        pcall(_G.PadBankAPI.Focus)
+      local api = (compKind == "padbank") and _G.PadBankAPI or _G.PadMailAPI
+      if not skipBankNotify and type(api) == "table" and type(api.Focus) == "function" then
+        pcall(api.Focus)
       end
     elseif ns.Compat.IsGamepadMode() and not ns.Compat.InCombat() then
       local c = self:EnsureCompanionReturnCatcher()
@@ -951,8 +950,11 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
       self.compReturnCatcher:Hide()
     end
     if self.frame:IsShown() then
-      if not skipBankNotify and compKind == "padbank" and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.SetPadActive) == "function" then
-        pcall(_G.PadBankAPI.SetPadActive, false)
+      if not skipBankNotify and (compKind == "padbank" or compKind == "padmail") then
+        local api = (compKind == "padbank") and _G.PadBankAPI or _G.PadMailAPI
+        if type(api) == "table" and type(api.SetPadActive) == "function" then
+          pcall(api.SetPadActive, false)
+        end
       end
       self.frame.pbPadActive = true
       ns.Gamepad:SyncFramePad()
@@ -987,6 +989,9 @@ function Panel:UpdateInspector(rec)
   local ins = self.bagsUI and self.bagsUI.inspector
   if not ins then return end
 
+  local showPad = ns.Compat.ShouldShowGamepadHints()
+  local G = ns.Compat.KeyGlyph
+
   if type(CursorHasItem) == "function" and CursorHasItem() then
     local cType, cId, cLink = GetCursorInfo()
     if cType == "item" then
@@ -998,7 +1003,7 @@ function Panel:UpdateInspector(rec)
         ins.slot:SetBackdropBorderColor(1, 0.85, 0.30, 1)
       end
       ins.name:SetText("|cffffd200" .. ns.L("inspMoving") .. "|r " .. tostring(cName or ""))
-      ins.meta:SetText(ns.L("inspDropHint"))
+      ins.meta:SetText(showPad and ns.L("inspDropHintPad", G("PAD1", 14), G("PAD2", 14)) or ns.L("inspDropHintMKB"))
       ins.price:SetText("")
       ins.loc:SetText("")
       return
@@ -1013,8 +1018,9 @@ function Panel:UpdateInspector(rec)
     if type(ins.slot.SetBackdropBorderColor) == "function" then
       ins.slot:SetBackdropBorderColor(unpack(COLOR.emptyBd))
     end
-    ins.name:SetText("|cff9d927e" .. (rec and ns.L("inspEmptySlot") or ns.L("inspSelectItem")) .. "|r")
-    ins.meta:SetText(rec and string.format("%s · %s %d", rec.bagName or "", ns.L("lblSlot"), rec.slot or 0) or ns.L("inspHintDefault"))
+    ins.name:SetText("|cffc4baa6" .. (rec and ns.L("inspEmptySlot") or ns.L("inspSelectItem")) .. "|r")
+    local defHint = showPad and ns.L("inspHintDefaultPad", G("PAD3", 14), G("PAD1", 14)) or ns.L("inspHintDefaultMKB")
+    ins.meta:SetText(rec and string.format("%s · %s %d", rec.bagName or "", ns.L("lblSlot"), rec.slot or 0) or defHint)
     ins.price:SetText("")
     ins.loc:SetText("")
     return
@@ -1109,8 +1115,9 @@ function Panel:BuildItemMenu(host)
   pop.title:SetWordWrap(false)
   pop.title:SetTextColor(unpack(COLOR.gold))
 
-  local closeBtn = makeWoWButton(pop, 22, 18, "X", function() Panel:CloseItemMenu() end)
-  closeBtn:SetPoint("TOPRIGHT", -5, -5)
+  local closeBtn = ns.Compat.CreateCloseButton(pop, 22, function() Panel:CloseItemMenu() end)
+  closeBtn:SetPoint("TOPRIGHT", -2, -2)
+  closeBtn.pbSkipPad = true
   closeBtn.pbPadFocus = false
 
   pop.btns = {}
@@ -1350,6 +1357,9 @@ local function buildBagsHero(heroPane, topBar)
       ns.Compat.PlaySound("click")
       Panel:Refresh()
     end)
+    b:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
     b:SetScript("OnEnter", function(selfBtn)
       local tip = ns.L(selfBtn.pbLabelKey)
       Panel.hoverTip = tip
@@ -1400,9 +1410,8 @@ local function buildBagsHero(heroPane, topBar)
     local h = CreateFrame("Frame", nil, heroPane)
     h:SetHeight(16)
     h.pbSkipPad = true
-    h.label = ns.Fonts:String(h, "OVERLAY", "HighlightSmall")
+    h.label = ns.Fonts:Ink(h, "OVERLAY", "NormalSmall")
     h.label:SetPoint("LEFT", 1, 0)
-    h.label:SetTextColor(unpack(COLOR.ink))
     h.rule = h:CreateTexture(nil, "ARTWORK")
     h.rule:SetHeight(1)
     h.rule:SetPoint("BOTTOMLEFT", 0, 0)
@@ -1679,6 +1688,11 @@ local function buildBagsHero(heroPane, topBar)
     s:SetScript("OnEnter", onSlotEnter)
     s.UpdateTooltip = onSlotEnter
     s:SetScript("OnLeave", onSlotLeave)
+    if type(s.HookScript) == "function" then
+      s:HookScript("OnMouseDown", function()
+        if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+      end)
+    end
     s.pbHover = attachSlotHover(s, s.pbSkin)
 
     ui.bagSlotMap[bagID] = ui.bagSlotMap[bagID] or {}
@@ -1763,6 +1777,9 @@ local function buildBagsHero(heroPane, topBar)
       Panel:UpdateTrayText()
       if GameTooltip then GameTooltip:Hide() end
     end)
+    b:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
     b.pbHover = attachSlotHover(b)
     b:Hide()
     ui.bagBtns[i] = b
@@ -1808,11 +1825,72 @@ local function buildBagsHero(heroPane, topBar)
   ui.inspector = ins
 end
 
+local function formatRealmResultSub(it)
+  local function srcTag(src)
+    local hex = (ns.Compat.SOURCE_HEX and ns.Compat.SOURCE_HEX[src]) or "ffdc28"
+    local lbl = src == "bank" and ns.L("srcBank") or (src == "mail" and ns.L("srcMail") or ns.L("srcBag"))
+    return "|cff" .. hex .. lbl .. "|r"
+  end
+  if it.unified and type(it.holders) == "table" and #it.holders > 1 then
+    local tags = {}
+    if it.sources then
+      if (it.sources.bag or 0) > 0 then tags[#tags + 1] = srcTag("bag") end
+      if (it.sources.bank or 0) > 0 then tags[#tags + 1] = srcTag("bank") end
+      if (it.sources.mail or 0) > 0 then tags[#tags + 1] = srcTag("mail") end
+    end
+    local seen, owners = {}, {}
+    for _, h in ipairs(it.holders) do
+      if not seen[h.owner] then
+        seen[h.owner] = true
+        owners[#owners + 1] = h.owner
+      end
+    end
+    local who
+    if #owners == 1 then
+      local h1 = it.holders[1]
+      local hex = h1.isWarband and "6bc8ff" or ns.Compat.ClassColorHex(h1.class)
+      who = "|cff" .. hex .. owners[1] .. "|r"
+    else
+      who = ns.L("lblCharsCount", #owners)
+    end
+    return who .. " · " .. table.concat(tags, "/")
+  end
+  local ownerHex = it.isWarband and "6bc8ff" or ns.Compat.ClassColorHex(it.class)
+  local src = it.source or "bag"
+  return string.format("|cff%s%s|r · %s", ownerHex, tostring(it.owner or "?"), srcTag(src))
+end
+
+local function layoutFilterChecks(bar, checks, maxW)
+  if not bar or not checks then return 0 end
+  local x, y, rows = 0, 0, 1
+  local rowH = 19
+  local gapX = 6
+  local shownAny = false
+  for _, chk in ipairs(checks) do
+    if chk and chk:IsShown() then
+      shownAny = true
+      local w = chk:GetWidth() or 60
+      if x > 0 and (x + w) > maxW then
+        x = 0
+        y = y + rowH
+        rows = rows + 1
+      end
+      chk:ClearAllPoints()
+      chk:SetPoint("TOPLEFT", bar, "TOPLEFT", x, -y)
+      x = x + w + gapX
+    end
+  end
+  local h = shownAny and (rows * rowH) or 0
+  bar:SetHeight(math.max(1, h))
+  bar:SetShown(shownAny)
+  return h
+end
+
 local function buildAltsPanes(leftPane, rightPane)
   local ui = {}
   Panel.altsUI = ui
 
-  -- LEFT: Realm Characters List (swaps with inline Cached Alt Bag Browser)
+  -- LEFT: Realm Characters List (swaps with inline Cached Alt Bag / Cross-Source Browser)
   local charListBox = CreateFrame("Frame", nil, leftPane)
   charListBox:SetAllPoints(leftPane)
   ui.charListBox = charListBox
@@ -1826,6 +1904,7 @@ local function buildAltsPanes(leftPane, rightPane)
     local r = makeSolidRow(charListBox, 44, 30, "Interface\\Icons\\INV_Misc_Bag_08", nil, function(selfBtn)
       if selfBtn.pbCharData then
         Panel.selectedAlt = selfBtn.pbCharData
+        Panel.altUnifyChars = (selfBtn.pbCharData.isUnified == true)
         Panel.altPageNum = 1
         Panel.altSearch = ""
         if ui.altSearchEdit then ui.altSearchEdit:SetText("") end
@@ -1841,7 +1920,7 @@ local function buildAltsPanes(leftPane, rightPane)
     charListBox.rows[i] = r
   end
 
-  -- Inline Alt Cached Bag Viewer
+  -- Inline Alt Cached Bag / Cross-Source Viewer
   local altView = CreateFrame("Frame", nil, leftPane)
   altView:SetAllPoints(leftPane)
   altView:EnableMouseWheel(true)
@@ -1854,6 +1933,7 @@ local function buildAltsPanes(leftPane, rightPane)
 
   altView.backBtn = makeWoWButton(altView, 92, 22, ns.L("btnBack"), function()
     Panel.selectedAlt = nil
+    Panel.altUnifyChars = false
     ns.Compat.PlaySound("click")
     ns.Gamepad:ClearSelection()
     Panel:LayoutPanes()
@@ -1872,13 +1952,30 @@ local function buildAltsPanes(leftPane, rightPane)
   sBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
   ui.altSearchEdit = sEdit
 
-  altView.title = ns.Fonts:String(altView, "OVERLAY", "NormalSmall")
-  altView.title:SetPoint("TOPLEFT", 2, -28)
-  altView.title:SetPoint("TOPRIGHT", -2, -28)
+  local altFilterBar = CreateFrame("Frame", nil, altView)
+  altFilterBar:SetPoint("TOPLEFT", altView, "TOPLEFT", 0, -25)
+  altFilterBar:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, -25)
+  altFilterBar:SetHeight(19)
+  altView.filterBar = altFilterBar
+
+  altView.chkBanks = ns.Compat.CreateMiniCheck(altFilterBar, ns.L("chkSearchBanks"), function(on)
+    Panel.altIncBanks = on
+    Panel.altPageNum = 1
+    Panel:Refresh()
+  end, "bank")
+  altView.chkMail = ns.Compat.CreateMiniCheck(altFilterBar, ns.L("chkSearchMail"), function(on)
+    Panel.altIncMail = on
+    Panel.altPageNum = 1
+    Panel:Refresh()
+  end, "mail")
+  altView.filterChecks = { altView.chkBanks, altView.chkMail }
+
+  altView.title = ns.Fonts:Ink(altView, "OVERLAY", "NormalSmall")
+  altView.title:SetPoint("TOPLEFT", altFilterBar, "BOTTOMLEFT", 2, -2)
+  altView.title:SetPoint("TOPRIGHT", altFilterBar, "BOTTOMRIGHT", -2, -2)
   altView.title:SetJustifyH("LEFT")
   altView.title:SetMaxLines(1)
   altView.title:SetWordWrap(false)
-  altView.title:SetTextColor(unpack(COLOR.ink))
 
   altView.slots = {}
   for i = 1, 120 do -- dynamic responsive cached slots grid (full-width when no currencies!)
@@ -1894,17 +1991,23 @@ local function buildAltsPanes(leftPane, rightPane)
     s.icon:SetPoint("TOPLEFT", 2, -2)
     s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
     s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "HighlightSmall"))
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
     s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+    ns.Compat.AttachSourceBadges(s)
     s:SetScript("OnClick", function(selfBtn)
       if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
         pcall(ChatEdit_InsertLink, selfBtn.pbLink)
       end
     end)
     s:SetScript("OnEnter", function(selfBtn)
-      if GameTooltip and selfBtn.pbLink then
+      if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
         GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
-        pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
+        if selfBtn.pbLink then
+          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
+        elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
+          GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
+        end
+        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
         GameTooltip:Show()
       end
     end)
@@ -1927,9 +2030,8 @@ local function buildAltsPanes(leftPane, rightPane)
     Panel:Refresh()
   end)
   apager.nextBtn:SetPoint("RIGHT", 0, 0)
-  apager.label = ns.Fonts:String(apager, "OVERLAY", "NormalSmall")
+  apager.label = ns.Fonts:Ink(apager, "OVERLAY", "NormalSmall")
   apager.label:SetPoint("CENTER", 0, 0)
-  apager.label:SetTextColor(unpack(COLOR.ink))
   altView.pager = apager
 
   -- RIGHT: Currencies List
@@ -1971,31 +2073,217 @@ local function buildAltsPanes(leftPane, rightPane)
     rightPane.rows[i] = r
   end
 
-  rightPane.emptyText = ns.Fonts:String(rightPane, "OVERLAY", "HighlightSmall")
+  rightPane.emptyText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
   rightPane.emptyText:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 4, -14)
   rightPane.emptyText:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", -4, -14)
   rightPane.emptyText:SetWordWrap(true)
-  rightPane.emptyText:SetTextColor(unpack(COLOR.ink))
   rightPane.emptyText:Hide()
 
   local cpager = CreateFrame("Frame", nil, rightPane)
   cpager:SetHeight(24)
   cpager:SetPoint("BOTTOMLEFT", 0, 0)
   cpager:SetPoint("BOTTOMRIGHT", 0, 0)
-  cpager.prevBtn = makeWoWButton(cpager, 54, 22, "<", function()
+  cpager.prevBtn = ns.Compat.CreateArrowButton(cpager, "left", 24, function()
     Panel.currPageNum = math.max(1, (Panel.currPageNum or 1) - 1)
     Panel:Refresh()
   end)
-  cpager.prevBtn:SetPoint("LEFT", 0, 0)
-  cpager.nextBtn = makeWoWButton(cpager, 54, 22, ">", function()
+  cpager.prevBtn:SetPoint("LEFT", 2, 0)
+  cpager.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  cpager.nextBtn = ns.Compat.CreateArrowButton(cpager, "right", 24, function()
     Panel.currPageNum = (Panel.currPageNum or 1) + 1
     Panel:Refresh()
   end)
-  cpager.nextBtn:SetPoint("RIGHT", 0, 0)
-  cpager.label = ns.Fonts:String(cpager, "OVERLAY", "NormalSmall")
+  cpager.nextBtn:SetPoint("RIGHT", -2, 0)
+  cpager.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  cpager.label = ns.Fonts:Ink(cpager, "OVERLAY", "NormalSmall")
   cpager.label:SetPoint("CENTER", 0, 0)
-  cpager.label:SetTextColor(unpack(COLOR.ink))
   rightPane.pager = cpager
+end
+
+local function buildSearchPanes(leftPane, rightPane)
+  local ui = {}
+  Panel.searchUI = ui
+
+  -- LEFT: Cross-Source Realm Item Grid (Bags + Banks + Incoming Mail, Unified or Per-Character)
+  leftPane:EnableMouseWheel(true)
+  leftPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.searchGridPage = math.max(1, (Panel.searchGridPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
+
+  ui.head = makeSection(leftPane, ns.L("secRealmItems"))
+  ui.head:SetPoint("TOPLEFT", 0, 0)
+  ui.head:SetPoint("TOPRIGHT", 0, 0)
+
+  local sBox, sEdit = makeSearchBox(leftPane, ns.L("globalSearchPh"), function(txt)
+    Panel.searchQuery = txt
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  sBox:SetHeight(22)
+  sBox:SetPoint("TOPLEFT", ui.head, "BOTTOMLEFT", 0, -4)
+  sBox:SetPoint("TOPRIGHT", ui.head, "BOTTOMRIGHT", 0, -4)
+  ui.searchBox = sBox
+  ui.searchEdit = sEdit
+
+  local fBar = CreateFrame("Frame", nil, leftPane)
+  fBar:SetPoint("TOPLEFT", sBox, "BOTTOMLEFT", 0, -4)
+  fBar:SetPoint("TOPRIGHT", sBox, "BOTTOMRIGHT", 0, -4)
+  fBar:SetHeight(19)
+  ui.filterBar = fBar
+
+  ui.chkUnify = ns.Compat.CreateMiniCheck(fBar, ns.L("chkUnifyChars"), function(on)
+    Panel.searchUnifyChars = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  ui.chkBags = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchBags"), function(on)
+    Panel.searchIncBags = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "bag")
+  ui.chkBanks = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchBanks"), function(on)
+    Panel.searchIncBanks = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "bank")
+  ui.chkMail = ns.Compat.CreateMiniCheck(fBar, ns.L("chkSearchMail"), function(on)
+    Panel.searchIncMail = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end, "mail")
+  ui.filterChecks = { ui.chkUnify, ui.chkBags, ui.chkBanks, ui.chkMail }
+
+  ui.slots = {}
+  for i = 1, 64 do
+    local okS, s = pcall(CreateFrame, "Button", nil, leftPane, "BackdropTemplate")
+    if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, leftPane) end
+    s:SetSize(40, 40)
+    if type(s.SetBackdrop) == "function" then
+      s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+      s:SetBackdropColor(unpack(COLOR.slotBg))
+      s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+    end
+    s.icon = s:CreateTexture(nil, "ARTWORK")
+    s.icon:SetPoint("TOPLEFT", 2, -2)
+    s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+    s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
+    s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+    ns.Compat.AttachSourceBadges(s)
+    s:SetScript("OnClick", function(selfBtn)
+      if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
+        pcall(ChatEdit_InsertLink, selfBtn.pbLink)
+      end
+    end)
+    s:SetScript("OnEnter", function(selfBtn)
+      if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        if selfBtn.pbLink then
+          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
+        elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
+          GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
+        end
+        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
+        GameTooltip:Show()
+      end
+    end)
+    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    s.pbHover = attachSlotHover(s)
+    ui.slots[i] = s
+  end
+
+  local gpager = CreateFrame("Frame", nil, leftPane)
+  gpager:SetHeight(24)
+  gpager:SetPoint("BOTTOMLEFT", 0, 0)
+  gpager:SetPoint("BOTTOMRIGHT", 0, 0)
+  gpager.prevBtn = makeWoWButton(gpager, 76, 22, ns.L("btnPrev"), function()
+    Panel.searchGridPage = math.max(1, (Panel.searchGridPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  gpager.prevBtn:SetPoint("LEFT", 0, 0)
+  gpager.nextBtn = makeWoWButton(gpager, 76, 22, ns.L("btnNext"), function()
+    Panel.searchGridPage = (Panel.searchGridPage or 1) + 1
+    Panel:Refresh()
+  end)
+  gpager.nextBtn:SetPoint("RIGHT", 0, 0)
+  gpager.label = ns.Fonts:Ink(gpager, "OVERLAY", "NormalSmall")
+  gpager.label:SetPoint("CENTER", 0, 0)
+  ui.pager = gpager
+
+  -- RIGHT: Matching Results Breakdown List
+  rightPane:EnableMouseWheel(true)
+  rightPane:SetScript("OnMouseWheel", function(_, delta)
+    Panel.searchListPage = math.max(1, (Panel.searchListPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
+  rightPane.head = makeSection(rightPane, ns.L("secGlobalSearchAll"))
+  rightPane.head:SetPoint("TOPLEFT", 0, 0)
+  rightPane.head:SetPoint("TOPRIGHT", 0, 0)
+
+  rightPane.rows = {}
+  for i = 1, SEARCH_RESULTS_PER_PAGE do
+    local r = makeSolidRow(rightPane, 38, 26, "Interface\\Icons\\INV_Misc_QuestionMark", nil, function(selfBtn)
+      if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
+        pcall(ChatEdit_InsertLink, selfBtn.pbLink)
+      end
+    end)
+    ns.Compat.AttachSourceBadges(r.slot)
+    r:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 0, -(6 + (i - 1) * 42))
+    r:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", 0, -(6 + (i - 1) * 42))
+    r:HookScript("OnEnter", function(selfBtn)
+      if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        if selfBtn.pbLink then
+          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
+        elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
+          GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
+        end
+        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
+        GameTooltip:Show()
+      end
+    end)
+    r:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    rightPane.rows[i] = r
+  end
+
+  rightPane.hintText = ns.Fonts:Ink(rightPane, "OVERLAY", "HighlightSmall")
+  rightPane.hintText:SetPoint("TOPLEFT", rightPane.head, "BOTTOMLEFT", 4, -14)
+  rightPane.hintText:SetPoint("TOPRIGHT", rightPane.head, "BOTTOMRIGHT", -4, -14)
+  rightPane.hintText:SetWordWrap(true)
+
+  local spager = CreateFrame("Frame", nil, rightPane)
+  spager:SetHeight(24)
+  spager:SetPoint("BOTTOMLEFT", 0, 0)
+  spager:SetPoint("BOTTOMRIGHT", 0, 0)
+  spager.prevBtn = ns.Compat.CreateArrowButton(spager, "left", 24, function()
+    Panel.searchListPage = math.max(1, (Panel.searchListPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  spager.prevBtn:SetPoint("LEFT", 2, 0)
+  spager.prevBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  spager.nextBtn = ns.Compat.CreateArrowButton(spager, "right", 24, function()
+    Panel.searchListPage = (Panel.searchListPage or 1) + 1
+    Panel:Refresh()
+  end)
+  spager.nextBtn:SetPoint("RIGHT", -2, 0)
+  spager.nextBtn:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+  end)
+  spager.label = ns.Fonts:Ink(spager, "OVERLAY", "NormalSmall")
+  spager.label:SetPoint("CENTER", 0, 0)
+  rightPane.pager = spager
 end
 
 function Panel:ComputeStableSize(fullCapacity, groupedH)
@@ -2039,11 +2327,17 @@ end
 function Panel:SyncSlotLayers()
   if not self.frame or not self.bagsHero or not self.bagsUI then return end
   local baseStrata = self.frame:GetFrameStrata() or "MEDIUM"
+  local nsLvl = (self.heroOuter and type(self.heroOuter.NineSlice) == "table" and type(self.heroOuter.NineSlice.GetFrameLevel) == "function")
+    and (self.heroOuter.NineSlice:GetFrameLevel() or 12) or 0
   local heroLvl = math.max(
-    self.bagsHero:GetFrameLevel() or 12,
-    (self.heroOuter and self.heroOuter:GetFrameLevel() or 11) + 1,
-    (self.frame:GetFrameLevel() or 10) + 2
+    self.bagsHero:GetFrameLevel() or 13,
+    (self.heroOuter and self.heroOuter:GetFrameLevel() or 11) + 2,
+    nsLvl + 1,
+    (self.frame:GetFrameLevel() or 10) + 3
   )
+  if (self.bagsHero:GetFrameLevel() or 0) ~= heroLvl then
+    pcall(self.bagsHero.SetFrameLevel, self.bagsHero, heroLvl)
+  end
   local holderLvl = heroLvl + 1
   local slotLvl = heroLvl + 2
   local skinLvl = heroLvl + 3
@@ -2307,10 +2601,11 @@ function Panel:LayoutPanes(displayEntries, groups)
       self:SyncSlotLayers()
     end
   else
-    -- Dual-pane tabs (Alts / Settings) keep the EXACT SAME stable window size — zero jumping!
+    -- Dual-pane tabs (Alts / Search / Settings) keep the EXACT SAME stable window size — zero jumping!
     -- On Alts tab, hide the Currencies pane completely when there are no tracked currencies
     -- and expand the left pane across the full window width for alt bags & character rows!
     local isAlts = (self.activeTab == "alts")
+    local isSearch = (self.activeTab == "search")
     local hasCurrs = isAlts and (self.hasCurrencies == true)
     if self.rightOuter then
       self.rightOuter:SetShown((not isAlts) or hasCurrs)
@@ -2318,7 +2613,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     if self.altsRight then
       self.altsRight:SetShown(isAlts and hasCurrs)
     end
-    local curRightW = isAlts and (hasCurrs and ALTS_RIGHT_W or 0) or RIGHT_PANE_W
+    local curRightW = isAlts and (hasCurrs and ALTS_RIGHT_W or 0) or (isSearch and SEARCH_RIGHT_W or RIGHT_PANE_W)
     if self.leftOuter then
       self.leftOuter:ClearAllPoints()
       self.leftOuter:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 10, -64)
@@ -2330,6 +2625,21 @@ function Panel:LayoutPanes(displayEntries, groups)
     end
     if self.altsUI and self.altsUI.altView and self.altsLeft then
       local lw = (curRightW > 0) and (winW - 20 - curRightW - 10 - 14) or (winW - 20 - 14)
+      local fbH = 0
+      if self.altsUI.altView.filterBar and self.altsUI.altView.filterChecks then
+        fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, lw)
+      end
+      if self.altsUI.altView.title then
+        self.altsUI.altView.title:ClearAllPoints()
+        if fbH > 0 then
+          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView.filterBar, "BOTTOMLEFT", 2, -2)
+          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView.filterBar, "BOTTOMRIGHT", -2, -2)
+        else
+          self.altsUI.altView.title:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", 2, -28)
+          self.altsUI.altView.title:SetPoint("TOPRIGHT", self.altsUI.altView, "TOPRIGHT", -2, -28)
+        end
+      end
+      local topGridY = (fbH > 0) and (25 + fbH + 20) or 46
       local subGap = 4
       local targetCell = (curRightW > 0) and 34 or 36
       local maxCols = (curRightW > 0) and 9 or 16
@@ -2337,8 +2647,8 @@ function Panel:LayoutPanes(displayEntries, groups)
       local subSlot = math.max(26, math.min(40, math.floor((lw - subGap * (altCols - 1)) / altCols)))
       local totalW = subSlot * altCols + subGap * (altCols - 1)
       local startX = math.max(0, math.floor((lw - totalW) / 2))
-      local availH = math.max(160, winH - 125 - 14 - 46 - 28)
-      local altRows = math.max(4, math.min(10, math.floor((availH + subGap) / (subSlot + subGap))))
+      local availH = math.max(140, winH - 125 - 14 - topGridY - 28)
+      local altRows = math.max(3, math.min(10, math.floor((availH + subGap) / (subSlot + subGap))))
       local perPage = math.min(#self.altsUI.altView.slots, altCols * altRows)
       self.altSlotsPerPage = perPage
       for i, s in ipairs(self.altsUI.altView.slots) do
@@ -2347,7 +2657,32 @@ function Panel:LayoutPanes(displayEntries, groups)
           local row = math.floor((i - 1) / altCols)
           s:ClearAllPoints()
           s:SetSize(subSlot, subSlot)
-          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(46 + row * (subSlot + subGap)))
+          s:SetPoint("TOPLEFT", self.altsUI.altView, "TOPLEFT", startX + col * (subSlot + subGap), -(topGridY + row * (subSlot + subGap)))
+        else
+          s:Hide()
+        end
+      end
+    end
+    if self.searchUI and self.searchLeft then
+      local lw = winW - 20 - SEARCH_RIGHT_W - 10 - 14
+      local fbH = layoutFilterChecks(self.searchUI.filterBar, self.searchUI.filterChecks, lw)
+      local topGridY = 16 + 4 + 22 + 4 + fbH + 6
+      local subGap = 4
+      local sCols = math.max(5, math.min(9, math.floor((lw + subGap) / (34 + subGap))))
+      local sSlot = math.max(26, math.min(40, math.floor((lw - subGap * (sCols - 1)) / sCols)))
+      local totalW = sSlot * sCols + subGap * (sCols - 1)
+      local startX = math.max(0, math.floor((lw - totalW) / 2))
+      local availH = math.max(120, winH - 125 - 14 - topGridY - 28)
+      local sRows = math.max(3, math.min(8, math.floor((availH + subGap) / (sSlot + subGap))))
+      local perPage = math.min(#self.searchUI.slots, sCols * sRows)
+      self.searchSlotsPerPage = perPage
+      for i, s in ipairs(self.searchUI.slots) do
+        if i <= perPage then
+          local col = (i - 1) % sCols
+          local row = math.floor((i - 1) / sCols)
+          s:ClearAllPoints()
+          s:SetSize(sSlot, sSlot)
+          s:SetPoint("TOPLEFT", self.searchLeft, "TOPLEFT", startX + col * (sSlot + subGap), -(topGridY + row * (sSlot + subGap)))
         else
           s:Hide()
         end
@@ -2378,15 +2713,21 @@ function Panel:Create()
       f:SetBackdropColor(0.11, 0.09, 0.07, 0.98)
       f:SetBackdropBorderColor(0.60, 0.48, 0.28, 1)
     end
+    f.CloseButton = ns.Compat.CreateCloseButton(f, nil, function() Panel:Close() end)
+    f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    f.CloseButton.pbSkipPad = true
   else
     if type(ButtonFrameTemplate_ShowPortrait) == "function" then pcall(ButtonFrameTemplate_ShowPortrait, f) end
     if type(ButtonFrameTemplate_HideButtonBar) == "function" then pcall(ButtonFrameTemplate_HideButtonBar, f) end
     if type(f.Inset) == "table" then f.Inset:Hide() end
     setWindowPortrait(f, "Interface\\Icons\\INV_Misc_Bag_08")
-    if type(f.CloseButton) == "table" then
-      f.CloseButton.pbSkipPad = true
+    if type(f.CloseButton) ~= "table" then
+      f.CloseButton = ns.Compat.CreateCloseButton(f, nil, function() Panel:Close() end)
+      f.CloseButton:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+    else
       f.CloseButton:SetScript("OnClick", function() Panel:Close() end)
     end
+    f.CloseButton.pbSkipPad = true
   end
 
   f:SetSize(WIN_WIDTH, WIN_HEIGHT)
@@ -2453,6 +2794,10 @@ function Panel:Create()
     local c = CreateFrame("Frame", nil, p)
     c:SetPoint("TOPLEFT", pad, -pad)
     c:SetPoint("BOTTOMRIGHT", -pad, pad)
+    local nsLvl = (type(p.NineSlice) == "table" and type(p.NineSlice.GetFrameLevel) == "function")
+      and (p.NineSlice:GetFrameLevel() or 12) or 0
+    c:SetFrameLevel(math.max((p:GetFrameLevel() or 11) + 2, nsLvl + 1))
+    if type(c.SetClipsChildren) == "function" then c:SetClipsChildren(true) end
     if hidden then c:Hide() end
     return c
   end
@@ -2460,11 +2805,14 @@ function Panel:Create()
   self.bagsHero = inner(heroOuter, 8, false)
   self.altsLeft = inner(leftOuter, 7, true)
   self.altsRight = inner(rightOuter, 7, true)
+  self.searchLeft = inner(leftOuter, 7, true)
+  self.searchRight = inner(rightOuter, 7, true)
   self.settingsLeft = inner(leftOuter, 7, true)
   self.settingsRight = inner(rightOuter, 7, true)
 
   buildBagsHero(self.bagsHero, self.topBar)
   buildAltsPanes(self.altsLeft, self.altsRight)
+  buildSearchPanes(self.searchLeft, self.searchRight)
   if ns.Settings and ns.Settings.BuildView then
     self.settingsView = ns.Settings:BuildView(self.settingsLeft, self.settingsRight, f)
   end
@@ -2542,6 +2890,7 @@ function Panel:Create()
   -- Baganator-style Left Side Icon Tabs (high visibility, zero bottom clutter!)
   self.tabBags = makeSideTab(f, "Interface\\Icons\\INV_Misc_Bag_08", "tabBags", function() Panel:SelectTab("bags") end)
   self.tabAlts = makeSideTab(f, "Interface\\Icons\\INV_Misc_GroupLooking", "tabAlts", function() Panel:SelectTab("alts") end)
+  self.tabSearch = makeSideTab(f, "Interface\\Icons\\INV_Misc_Spyglass_03", "tabSearch", function() Panel:SelectTab("search") end)
   self.tabSettings = makeSideTab(f, "Interface\\Icons\\Trade_Engineering", "tabSettings", function() Panel:SelectTab("settings") end)
 
   self.lbGlyph = setShadow(ns.Fonts:String(f, "OVERLAY", "Normal"))
@@ -2575,6 +2924,7 @@ function Panel:Create()
   registerSpecialFrame("PadBagPanel")
 
   f:HookScript("OnMouseDown", function()
+    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     Panel:FocusSelf()
     Panel:SyncSlotLayers()
     if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
@@ -2585,10 +2935,38 @@ function Panel:Create()
   end)
 
   local watchAcc = 0
+  local padCursorX, padCursorY = nil, nil
   f:SetScript("OnUpdate", function(_, elapsed)
     watchAcc = watchAcc + (elapsed or 0)
     if watchAcc < 0.25 then return end
     watchAcc = 0
+    local padNow = ns.Compat.IsGamepadMode()
+    if padNow and not (type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function") then
+      local gpCur = type(IsGamePadCursorControlEnabled) == "function" and IsGamePadCursorControlEnabled()
+      local gpFree = type(IsGamePadFreelookEnabled) == "function" and IsGamePadFreelookEnabled()
+      if not gpCur and not gpFree and type(GetCursorPosition) == "function" then
+        local cx, cy = GetCursorPosition()
+        if padCursorX and padCursorY and cx and cy
+            and (math.abs(cx - padCursorX) > 8 or math.abs(cy - padCursorY) > 8) then
+          padCursorX, padCursorY = nil, nil
+          ns.Compat.NotifyInputActivity(false)
+          padNow = ns.Compat.IsGamepadMode()
+        else
+          padCursorX, padCursorY = cx, cy
+        end
+      else
+        padCursorX, padCursorY = nil, nil
+      end
+    else
+      padCursorX, padCursorY = nil, nil
+    end
+    if Panel._lastPadMode ~= nil and Panel._lastPadMode ~= padNow then
+      Panel._lastPadMode = padNow
+      Panel:OnInputModeChanged()
+      if type(ns.UpdateInputHints) == "function" then ns.UpdateInputHints() end
+    else
+      Panel._lastPadMode = padNow
+    end
     if Panel.companionFocus and not Panel:GetCompanionInfo() then
       Panel:SetCompanionFocus(false, true)
     elseif ns.Gamepad and ns.Gamepad.SyncBridge then
@@ -2637,8 +3015,9 @@ function Panel:Create()
       if type(_G.PadBankAPI.Focus) == "function" then pcall(_G.PadBankAPI.Focus) end
       if type(_G.PadBankAPI.SyncDock) == "function" then pcall(_G.PadBankAPI.SyncDock) end
     end
-    if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.SyncDock) == "function" then
-      pcall(_G.PadMailAPI.SyncDock)
+    if type(_G.PadMailAPI) == "table" then
+      if type(_G.PadMailAPI.Focus) == "function" then pcall(_G.PadMailAPI.Focus) end
+      if type(_G.PadMailAPI.SyncDock) == "function" then pcall(_G.PadMailAPI.SyncDock) end
     end
   end)
 
@@ -2651,7 +3030,7 @@ end
 -- Tabs, Paging & Gamepad Input
 ------------------------------------------------------------------------
 
-local TAB_ORDER = { "bags", "alts", "settings" }
+local TAB_ORDER = { "bags", "alts", "search", "settings" }
 
 function Panel:SelectInitialNode()
   if not (self.frame and self.frame:IsShown() and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive()) then
@@ -2684,7 +3063,7 @@ function Panel:SelectInitialNode()
 end
 
 function Panel:SelectTab(tab)
-  if tab ~= "bags" and tab ~= "alts" and tab ~= "settings" then tab = "bags" end
+  if tab ~= "bags" and tab ~= "alts" and tab ~= "search" and tab ~= "settings" then tab = "bags" end
   self:CloseItemMenu()
   self.activeTab = tab
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
@@ -2697,6 +3076,8 @@ function Panel:SelectTab(tab)
   if self.rightOuter then self.rightOuter:SetShown((not isHero) and (tab ~= "alts" or hasCurrs)) end
   if self.altsLeft then self.altsLeft:SetShown(tab == "alts") end
   if self.altsRight then self.altsRight:SetShown(tab == "alts" and hasCurrs) end
+  if self.searchLeft then self.searchLeft:SetShown(tab == "search") end
+  if self.searchRight then self.searchRight:SetShown(tab == "search") end
   if self.settingsLeft then self.settingsLeft:SetShown(tab == "settings") end
   if self.settingsRight then self.settingsRight:SetShown(tab == "settings") end
   self:LayoutPanes()
@@ -2766,6 +3147,10 @@ function Panel:PageStep(delta)
     self:StepToolbar(delta)
   elseif self.activeTab == "alts" and self.selectedAlt then
     self.altPageNum = math.max(1, (self.altPageNum or 1) + delta)
+    ns.Compat.PlaySound("click")
+    self:Refresh()
+  elseif self.activeTab == "search" then
+    self.searchGridPage = math.max(1, (self.searchGridPage or 1) + delta)
     ns.Compat.PlaySound("click")
     self:Refresh()
   end
@@ -2916,6 +3301,7 @@ end
 function Panel:OnInputModeChanged()
   if not self.frame then return end
   local isPad = ns.Compat.IsGamepadMode()
+  self._lastPadMode = isPad
   if not isPad then
     if self.companionFocus then
       self.companionFocus = false
@@ -2934,6 +3320,7 @@ function Panel:OnInputModeChanged()
   else
     if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
   end
+  self:UpdateInputHints()
   if self.frame:IsShown() then
     self:Refresh()
     if isPad and ns.Gamepad then
@@ -2945,12 +3332,24 @@ function Panel:OnInputModeChanged()
   end
 end
 
+function Panel:UpdateInputHints()
+  if not self.frame then return end
+  self:UpdateChrome()
+  self:UpdateTrayText()
+  self:UpdatePromptBar()
+  if self.activeTab == "bags" and self.bagsUI then
+    self:LayoutPanes()
+    self:UpdateInspector(self.inspectedItem)
+  end
+end
+
 function Panel:UpdateChrome()
   if not self.frame then return end
   local showPad = ns.Compat.ShouldShowGamepadHints()
   local inCombat = ns.Compat.InCombat()
   local titleStr = self.activeTab == "alts" and ns.L("titleAlts")
-    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleBags"))
+    or (self.activeTab == "search" and ns.L("titleSearch")
+    or (self.activeTab == "settings" and ns.L("titleSettings") or ns.L("titleBags")))
   if type(self.frame.SetTitle) == "function" then self.frame:SetTitle(titleStr)
   elseif type(self.frame.TitleText) == "table" then self.frame.TitleText:SetText(titleStr) end
   ns.Fonts:ApplyTitle(self.frame)
@@ -2964,7 +3363,8 @@ function Panel:UpdateChrome()
 
   paintSideTab(self.tabBags, self.activeTab == "bags", -84)
   paintSideTab(self.tabAlts, self.activeTab == "alts", -128)
-  paintSideTab(self.tabSettings, self.activeTab == "settings", -172)
+  paintSideTab(self.tabSearch, self.activeTab == "search", -172)
+  paintSideTab(self.tabSettings, self.activeTab == "settings", -216)
 
   if self.lbGlyph and self.rbGlyph then
     if showPad then
@@ -3036,7 +3436,11 @@ function Panel:UpdateTrayText()
       self.tray.status:SetText("")
     end
   elseif type(CursorHasItem) == "function" and CursorHasItem() then
-    self.tray.status:SetText(ns.L("statusCursorActive"))
+    local G = ns.Compat.KeyGlyph
+    local cursorMsg = ns.Compat.ShouldShowGamepadHints()
+      and ns.L("statusCursorActivePad", G("PAD1", 14), G("PAD2", 14))
+      or ns.L("statusCursorActiveMKB")
+    self.tray.status:SetText(cursorMsg)
     self.tray.status:SetTextColor(unpack(COLOR.gold))
   elseif self.hoverTip then
     self.tray.status:SetText(self.hoverTip)
@@ -3045,8 +3449,8 @@ function Panel:UpdateTrayText()
     self.tray.status:SetText(eng.lastSummary)
     self.tray.status:SetTextColor(0.68, 0.94, 0.70)
   else
-    if not ns.Compat.ShouldShowGamepadHints() then
-      self.tray.status:SetText("Mid-Click / Alt+Right-Click Menu")
+    if ns.Compat.ShouldShowMouseHints() then
+      self.tray.status:SetText(self.activeTab == "search" and ns.L("hintMouseSearch") or ns.L("hintMouseMenu"))
     else
       self.tray.status:SetText("")
     end
@@ -3063,7 +3467,7 @@ function Panel:UpdatePromptBar()
   end
   local compKind, compName = self:GetCompanionInfo()
   -- When PadBank is open AND currently focused, hide PadBag's prompt bar so only the active window shows prompts!
-  if self.frame and self.frame.pbPadActive == false and compKind == "padbank" then
+  if self.frame and self.frame.pbPadActive == false and (compKind == "padbank" or compKind == "padmail") then
     self.promptBar:Hide()
     self:UpdateClampInsets()
     return
@@ -3086,7 +3490,7 @@ function Panel:UpdatePromptBar()
     else
       self.promptBar.text:SetText(ns.L("hintBags", G("PAD1", 22), G("PAD3", 22), xLbl, G("PAD4", 22), G("PADRSTICK", 20), G("PAD2", 22)))
     end
-  elseif self.activeTab == "alts" then
+  elseif self.activeTab == "alts" or self.activeTab == "search" then
     self.promptBar.text:SetText(ns.L("hintAlts", G("PAD1", 22), G("PADLSHOULDER", 22), G("PADRSHOULDER", 22), G("PAD2", 22)))
   else
     self.promptBar.text:SetText(ns.L("hintSettings", G("PAD1", 22), G("PADDLEFT", 18), G("PADDRIGHT", 18), G("PAD2", 22)))
@@ -3135,7 +3539,7 @@ function Panel:Refresh()
     self:UpdateTrayText()
     self:UpdatePromptBar()
     return
-  elseif tab == "alts" then
+  elseif tab == "alts" or tab == "search" then
     local chars, totalGold = ns.GetRealmCharacters()
     if self.tray and self.tray.statsLeft then
       self.tray.statsLeft:SetText(string.format("%s |cffe2be68%d|r    %s",
@@ -3356,6 +3760,8 @@ function Panel:Refresh()
       self:UpdateInspector(self.inspectedItem)
     end
   elseif tab == "alts" then
+    local hasPadBank = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function"
+    local hasPadMail = type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.GetCachedItems) == "function"
     local currs = ns.Compat.GetCurrencies()
     local hasCurrs = (#currs > 0)
     if self.hasCurrencies ~= hasCurrs then
@@ -3370,23 +3776,55 @@ function Panel:Refresh()
     ui.charListBox:SetShown(not viewingAlt)
     ui.altView:SetShown(viewingAlt)
 
+    local av = ui.altView
+    av.chkBanks:SetLabel(ns.L("chkSearchBanks"))
+    av.chkBanks:SetChecked(self.altIncBanks == true)
+    av.chkBanks:SetShown(hasPadBank)
+    av.chkMail:SetLabel(ns.L("chkSearchMail"))
+    av.chkMail:SetChecked(self.altIncMail == true)
+    av.chkMail:SetShown(hasPadMail)
+
+    if viewingAlt then self:LayoutPanes() end
+
     if not viewingAlt then
       ui.charListBox.head.label:SetText(ns.L("secRealmChars"))
-      local chars = ns.GetRealmCharacters()
+      local chars, totalGold = ns.GetRealmCharacters()
+      local display = {}
+      if #chars > 0 or hasPadBank or hasPadMail then
+        display[#display + 1] = {
+          name = ns.L("lblAllCharsUnified"),
+          isUnified = true,
+          money = totalGold or 0,
+          sub = ns.L("lblAllCharsSub"),
+          icon = "Interface\\Icons\\INV_Misc_GroupLooking",
+          charCount = #chars,
+        }
+      end
+      for _, c in ipairs(chars) do display[#display + 1] = c end
       for i = 1, ALTS_PER_PAGE do
         local r = ui.charListBox.rows[i]
-        local c = chars[i]
+        local c = display[i]
         if c then
-          local hex = ns.Compat.ClassColorHex(c.class)
           r.pbCharData = c
           r.pbPadFocus = true
           r.slot:Show()
-          r.title:SetText("|cff" .. hex .. c.name .. "|r" .. (c.isSelf and (" |cff5ceb6b(" .. ns.L("lblCurrent") .. ")|r") or ""))
-          r.sub:SetText(string.format("%s: %d / %d (%d %s)", ns.L("tabBags"), c.used, c.total, c.free, ns.L("lblFree")))
-          r.topRight:SetText(ns.Compat.FormatMoneyCompact(c.money))
-          r.topRight:SetTextColor(unpack(COLOR.gold))
-          r.botRight:SetText(ns.L("lblItemsCount", #(c.items or {})))
-          r.botRight:SetTextColor(unpack(COLOR.muted))
+          r.slot.icon:SetTexture(c.icon or "Interface\\Icons\\INV_Misc_Bag_08")
+          if c.isUnified then
+            r.title:SetText("|cffffd200" .. c.name .. "|r")
+            r.sub:SetText(c.sub or "")
+            r.topRight:SetText(ns.Compat.FormatMoneyCompact(c.money))
+            r.topRight:SetTextColor(unpack(COLOR.gold))
+            r.botRight:SetText(ns.L("lblCharsCount", c.charCount or 0))
+            r.botRight:SetTextColor(unpack(COLOR.green))
+          else
+            local hex = ns.Compat.ClassColorHex(c.class)
+            r.title:SetText("|cff" .. hex .. c.name .. "|r" .. (c.isSelf and (" |cff5ceb6b(" .. ns.L("lblCurrent") .. ")|r") or ""))
+            r.sub:SetText(string.format("%s: %d / %d (%d %s)", ns.L("tabBags"), c.used, c.total, c.free, ns.L("lblFree")))
+            r.topRight:SetText(ns.Compat.FormatMoneyCompact(c.money))
+            r.topRight:SetTextColor(unpack(COLOR.gold))
+            r.botRight:SetText(ns.L("lblItemsCount", #(c.items or {})))
+            r.botRight:SetTextColor(unpack(COLOR.muted))
+          end
           r:Show()
         else
           r.pbCharData = nil
@@ -3395,44 +3833,56 @@ function Panel:Refresh()
       end
     else
       local c = self.selectedAlt
-      local hex = ns.Compat.ClassColorHex(c.class)
-      ui.altView.backBtn:SetText(ns.L("btnBack"))
-      ui.altView.title:SetText(string.format("|cff%s%s|r  —  %s  (%d / %d)",
-        hex, c.name, ns.Compat.FormatMoney(c.money), c.used, c.total))
-
-      local q = ns.Compat.LowerUTF8(tostring(self.altSearch or ""):match("^%s*(.-)%s*$") or "")
-      local list = {}
-      for _, it in ipairs(c.items or {}) do
-        if q == "" or (it.name and ns.Compat.LowerUTF8(it.name):find(q, 1, true)) then
-          list[#list + 1] = it
-        end
+      av.backBtn:SetText(ns.L("btnBack"))
+      local unify = (self.altUnifyChars == true) or (c.isUnified == true)
+      local list = ns.Compat.CollectRealmItems({
+        query = self.altSearch,
+        charName = (not unify) and c.name or nil,
+        unifyChars = unify,
+        includeBags = true,
+        includeBanks = hasPadBank and (self.altIncBanks == true),
+        includeMail = hasPadMail and (self.altIncMail == true),
+        localSource = "bag",
+        localGetter = ns.GetCachedBagItems,
+      })
+      if unify then
+        av.title:SetText(string.format("%s  —  %s", ns.L("lblAllCharsUnified"), ns.L("lblItemsCount", #list)))
+      else
+        local hex = ns.Compat.ClassColorHex(c.class)
+        av.title:SetText(string.format("|cff%s%s|r  —  %s  (%d / %d)",
+          hex, c.name, ns.Compat.FormatMoney(c.money), c.used, c.total))
       end
+      local showBagBadge = (hasPadBank and self.altIncBanks) or (hasPadMail and self.altIncMail)
       local perPage = self.altSlotsPerPage or 48
       local maxP = math.max(1, math.ceil(#list / perPage))
       if self.altPageNum > maxP then self.altPageNum = maxP end
       local sIdx = (self.altPageNum - 1) * perPage
-      for i = 1, #ui.altView.slots do
-        local s = ui.altView.slots[i]
+      for i = 1, #av.slots do
+        local s = av.slots[i]
         local it = (i <= perPage) and list[sIdx + i] or nil
         if it then
           s.pbLink = it.link
+          s.pbEntry = it
           s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
           s.icon:Show()
           s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
           if type(s.SetBackdropBorderColor) == "function" then
             s:SetBackdropBorderColor(qualityBorder(it.quality))
           end
+          ns.Compat.ApplySourceBadges(s, it, showBagBadge)
           s:Show()
         else
           s.pbLink = nil
+          s.pbEntry = nil
+          ns.Compat.ApplySourceBadges(s, nil)
           s:Hide()
         end
       end
-      ui.altView.pager.prevBtn:SetText(ns.L("btnPrev"))
-      ui.altView.pager.nextBtn:SetText(ns.L("btnNext"))
-      ui.altView.pager.prevBtn:SetEnabled(self.altPageNum > 1)
-      ui.altView.pager.nextBtn:SetEnabled(self.altPageNum < maxP)
-      ui.altView.pager.label:SetText(ns.L("pageLabel", self.altPageNum, maxP, #list))
+      av.pager.prevBtn:SetText(ns.L("btnPrev"))
+      av.pager.nextBtn:SetText(ns.L("btnNext"))
+      av.pager.prevBtn:SetEnabled(self.altPageNum > 1)
+      av.pager.nextBtn:SetEnabled(self.altPageNum < maxP)
+      av.pager.label:SetText(ns.L("pageLabel", self.altPageNum, maxP, #list))
     end
 
     -- Right Pane: Live Currencies (hidden automatically when character has no tracked currencies)
@@ -3461,6 +3911,111 @@ function Panel:Refresh()
       rp.pager.nextBtn:SetEnabled(self.currPageNum < maxCP)
       rp.pager.label:SetText(string.format("%d / %d", self.currPageNum, maxCP))
     end
+  elseif tab == "search" then
+    local ui = self.searchUI
+    local rp = self.searchRight
+    local hasPadBank = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function"
+    local hasPadMail = type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.GetCachedItems) == "function"
+    local hasCompanions = hasPadBank or hasPadMail
+
+    ui.head.label:SetText(ns.L("secRealmItems"))
+    ui.searchBox.placeholder:SetText(ns.L("globalSearchPh"))
+    ui.chkUnify:SetLabel(ns.L("chkUnifyChars"))
+    ui.chkUnify:SetChecked(self.searchUnifyChars == true)
+    ui.chkUnify:Show()
+    ui.chkBags:SetLabel(ns.L("chkSearchBags"))
+    ui.chkBags:SetChecked(self.searchIncBags == true)
+    ui.chkBags:SetShown(hasCompanions)
+    ui.chkBanks:SetLabel(ns.L("chkSearchBanks"))
+    ui.chkBanks:SetChecked(self.searchIncBanks == true)
+    ui.chkBanks:SetShown(hasPadBank)
+    ui.chkMail:SetLabel(ns.L("chkSearchMail"))
+    ui.chkMail:SetChecked(self.searchIncMail == true)
+    ui.chkMail:SetShown(hasPadMail)
+    self:LayoutPanes()
+
+    local list = ns.Compat.CollectRealmItems({
+      query = self.searchQuery,
+      unifyChars = self.searchUnifyChars == true,
+      includeBags = (not hasCompanions) or (self.searchIncBags == true),
+      includeBanks = hasPadBank and (self.searchIncBanks == true),
+      includeMail = hasPadMail and (self.searchIncMail == true),
+      localSource = "bag",
+      localGetter = ns.GetCachedBagItems,
+    })
+
+    local perPage = self.searchSlotsPerPage or 35
+    local maxP = math.max(1, math.ceil(#list / perPage))
+    if self.searchGridPage > maxP then self.searchGridPage = maxP end
+    local gStart = (self.searchGridPage - 1) * perPage
+    local showBagBadge = (hasPadBank and self.searchIncBanks) or (hasPadMail and self.searchIncMail)
+    for i = 1, #ui.slots do
+      local s = ui.slots[i]
+      local it = (i <= perPage) and list[gStart + i] or nil
+      if it then
+        s.pbLink = it.link
+        s.pbEntry = it
+        s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        s.icon:Show()
+        s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
+        if type(s.SetBackdropBorderColor) == "function" then
+          s:SetBackdropBorderColor(qualityBorder(it.quality))
+        end
+        ns.Compat.ApplySourceBadges(s, it, showBagBadge)
+        s:Show()
+      else
+        s.pbLink = nil
+        s.pbEntry = nil
+        ns.Compat.ApplySourceBadges(s, nil)
+        s:Hide()
+      end
+    end
+    ui.pager.prevBtn:SetText(ns.L("btnPrev"))
+    ui.pager.nextBtn:SetText(ns.L("btnNext"))
+    ui.pager.prevBtn:SetEnabled(self.searchGridPage > 1)
+    ui.pager.nextBtn:SetEnabled(self.searchGridPage < maxP)
+    ui.pager.label:SetText(ns.L("pageLabel", self.searchGridPage, maxP, #list))
+
+    -- Right Pane: Matching Results List
+    rp.head.label:SetText(ns.L("secGlobalSearchAll"))
+    local maxLP = math.max(1, math.ceil(#list / SEARCH_RESULTS_PER_PAGE))
+    if self.searchListPage > maxLP then self.searchListPage = maxLP end
+    local rStart = (self.searchListPage - 1) * SEARCH_RESULTS_PER_PAGE
+    for i = 1, SEARCH_RESULTS_PER_PAGE do
+      local r = rp.rows[i]
+      local it = list[rStart + i]
+      if it then
+        local qr, qg, qb = ns.Compat.GetItemQualityColor(it.quality)
+        r.pbLink = it.link
+        r.pbEntry = it
+        r.slot:Show()
+        r.slot.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+        ns.Compat.ApplySourceBadges(r.slot, it, true)
+        r.title:SetText(it.name or "")
+        r.title:SetTextColor(qr or 1, qg or 1, qb or 1)
+        r.sub:SetText(formatRealmResultSub(it))
+        r.topRight:SetText("x" .. tostring(it.count))
+        r.topRight:SetTextColor(unpack(COLOR.gold))
+        r.botRight:SetText("")
+        r:Show()
+      else
+        r.pbLink = nil
+        r.pbEntry = nil
+        ns.Compat.ApplySourceBadges(r.slot, nil)
+        r:Hide()
+      end
+    end
+    local hasQuery = (tostring(self.searchQuery or ""):match("^%s*(.-)%s*$") or "") ~= ""
+    if #list == 0 then
+      rp.hintText:SetText(hasQuery and ns.L("globalSearchNone") or ns.L("globalSearchAllHint"))
+      rp.hintText:Show()
+    else
+      rp.hintText:Hide()
+    end
+    rp.pager:SetShown(maxLP > 1)
+    rp.pager.prevBtn:SetEnabled(self.searchListPage > 1)
+    rp.pager.nextBtn:SetEnabled(self.searchListPage < maxLP)
+    rp.pager.label:SetText(string.format("%d / %d", self.searchListPage, maxLP))
   end
 
   self:UpdateChrome()
@@ -3561,8 +4116,11 @@ function Panel:Show(fromBlizzHook, yieldPad)
   end
   if not fromBlizzHook then ns.Compat.PlaySound("open") end
   local compKind = self:GetCompanionInfo()
-  if not inCombat and compKind == "padbank" and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.SetPadActive) == "function" then
-    pcall(_G.PadBankAPI.SetPadActive, false)
+  if not inCombat and (compKind == "padbank" or compKind == "padmail") then
+    local api = (compKind == "padbank") and _G.PadBankAPI or _G.PadMailAPI
+    if type(api) == "table" and type(api.SetPadActive) == "function" then
+      pcall(api.SetPadActive, false)
+    end
   end
   if not inCombat and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
     ns.Gamepad:SyncBridge()
@@ -3599,7 +4157,7 @@ end
 
 function Panel:OpenAuto(reason)
   self.lastAutoAt = GetTime()
-  local yieldPad = ns.Compat.IsGamepadMode() and (reason == "merchant" or reason == "bank" or reason == "trade" or reason == "ah")
+  local yieldPad = ns.Compat.IsGamepadMode() and (reason == "merchant" or reason == "bank" or reason == "mail" or reason == "trade" or reason == "ah")
   if self.frame and self.frame:IsShown() then
     self:ApplyPosition()
     if yieldPad and not ns.Compat.InCombat() then self:SetCompanionFocus(true, true) end

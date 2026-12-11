@@ -182,6 +182,15 @@ function ns.GetRealmCharacters()
   return list, totalGold
 end
 
+function ns.UpdateInputHints()
+  if ns.Panel and ns.Panel.UpdateInputHints then
+    ns.Panel:UpdateInputHints()
+  end
+  if ns.Settings and ns.Settings.UpdateInputHints then
+    ns.Settings:UpdateInputHints()
+  end
+end
+
 function ns.Set(key, value)
   if not ns.db then return end
   ns.db[key] = value
@@ -189,6 +198,8 @@ function ns.Set(key, value)
     ns.UpdateLanguage()
     if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
     if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
+  elseif key == "alwaysShowHints" then
+    ns.UpdateInputHints()
   elseif key == "enabled" then
     if not value then
       if ns.Engine and ns.Engine.Stop then ns.Engine:Stop(false) end
@@ -220,6 +231,7 @@ function ns.ResetDefaults()
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+  ns.UpdateInputHints()
 end
 
 ------------------------------------------------------------------------
@@ -315,12 +327,15 @@ local function handleContextShow(kind)
     end
   elseif kind == "bank" then
     ns.bankOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto then
+    -- When PadBank is loaded & enabled, let PadBank coordinate bank bag opening cleanly without racing or stealing focus.
+    local padBankManaged = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.IsEnabled) == "function" and _G.PadBankAPI.IsEnabled()
+    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto and not padBankManaged then
       ns.Panel:OpenAuto("bank")
     end
   elseif kind == "mail" then
     ns.mailOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto then
+    local padMailManaged = type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsEnabled) == "function" and _G.PadMailAPI.IsEnabled()
+    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto and not padMailManaged then
       ns.Panel:OpenAuto("mail")
     end
   elseif kind == "trade" then
@@ -381,6 +396,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ensureDB()
     ns.UpdateLanguage()
+    if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
+      ns.Compat.InitInputMode()
+    end
     ns.SaveCurrentCharacterSnapshot()
     if ns.Panel and ns.Panel.InstallBagHooks then
       ns.Panel:InstallBagHooks()
@@ -535,13 +553,16 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
     if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
-      ns.Compat.SetLiveGamepadActive(arg1)
+      ns.Compat.SetLiveGamepadActive(arg1 == true)
+    elseif ns.Compat and ns.Compat.IsGamepadMode then
+      ns.Compat.IsGamepadMode()
     end
     if ns.Panel and ns.Panel.OnInputModeChanged then
       ns.Panel:OnInputModeChanged()
     elseif ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       ns.Panel:Refresh()
     end
+    ns.UpdateInputHints()
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
     return
   end
@@ -550,6 +571,33 @@ end)
 ------------------------------------------------------------------------
 -- Public Cross-Addon API (for PadMail / PadBank integration)
 ------------------------------------------------------------------------
+
+function ns.GetCachedBagItems(charName)
+  ensureDB()
+  local out = {}
+  local bucket = ns.db and ns.db.chars and ns.db.chars[ns.RealmKey()] or {}
+  local targetLow = type(charName) == "string" and charName ~= "" and ns.Compat.LowerUTF8(charName) or nil
+  for name, data in pairs(bucket) do
+    if type(data) == "table" and (not targetLow or ns.Compat.LowerUTF8(name) == targetLow) then
+      for _, it in ipairs(data.items or {}) do
+        if type(it) == "table" and (it.id or it.name) then
+          out[#out + 1] = {
+            owner = name,
+            class = data.class or "PRIEST",
+            source = "bag",
+            id = it.id,
+            name = it.name,
+            icon = it.icon,
+            link = it.link,
+            quality = tonumber(it.quality) or 1,
+            count = tonumber(it.count) or 1,
+          }
+        end
+      end
+    end
+  end
+  return out
+end
 
 _G.PadBagAPI = {
   Open = function(yieldPad)
@@ -567,6 +615,16 @@ _G.PadBagAPI = {
   end,
   IsShown = function()
     return ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true or false
+  end,
+  GetCachedItems = function(charName)
+    return ns.GetCachedBagItems(charName)
+  end,
+  AutoOpenAllowed = function(context)
+    ensureDB()
+    if not (ns.db and ns.db.enabled) then return false end
+    if context == "bank" then return ns.db.autoOpenBank ~= false end
+    if context == "mail" then return ns.db.autoOpenMail == true end
+    return true
   end,
   SetPadActive = function(on)
     if not (ns.Panel and ns.Panel.frame) then return end
