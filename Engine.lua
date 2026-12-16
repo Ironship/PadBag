@@ -48,28 +48,50 @@ local function classifyItem(classID, subClassID, quality, isQuest, hasNoValue, i
 end
 
 -- Profession tools that must never be treated as junk, even on clients that
--- report them as Poor/grey. Verified Classic item IDs:
--- Skinning Knife 7005, Mining Pick 2901, Fishing Pole 6256, Strong Fishing
--- Pole 6365, Big Iron Fishing Pole 6367, Blacksmith Hammer 5956,
--- Arclight Spanner 6219, Runed Copper/Silver/Golden/Truesilver Rods.
+-- report them as Poor/grey. Verified item IDs:
+-- Skinning Knife 7005, Mining Pick 2901, Blacksmith Hammer 5956,
+-- Arclight Spanner 6219, Gyromatic Micro-Adjustor 10498,
+-- Fishing Poles 6256/6365/6366/6367/12225/19022,
+-- Runed Copper/Silver/Golden/Truesilver/Arcanite Rods 6218/6339/11130/11145/16207.
 local TOOL_ITEM_IDS = {
-  [7005] = true, [2901] = true, [6256] = true, [6365] = true, [6367] = true,
-  [5956] = true, [6219] = true, [6218] = true, [6339] = true,
-  [11130] = true, [11145] = true,
+  [7005] = true, [2901] = true, [5956] = true, [6219] = true, [10498] = true,
+  [6256] = true, [6365] = true, [6366] = true, [6367] = true, [12225] = true, [19022] = true,
+  [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true,
 }
 
+function Engine:IsProfessionTool(rec)
+  if not rec or rec.empty then return false end
+  if TOOL_ITEM_IDS[tonumber(rec.itemID)] then return true end
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID)
+  -- All fishing poles across every expansion (Weapon / Fishing Poles).
+  local weaponCls = (type(Enum) == "table" and Enum.ItemClass and Enum.ItemClass.Weapon) or 2
+  local poleSub = (type(Enum) == "table" and Enum.ItemWeaponSubclass and Enum.ItemWeaponSubclass.Fishingpole) or 20
+  if cid == weaponCls and scid == poleSub then return true end
+  -- Retail profession tools & accessories (Enum.ItemClass.Profession = 19).
+  local profCls = (type(Enum) == "table" and Enum.ItemClass and Enum.ItemClass.Profession) or 19
+  if cid == profCls then return true end
+  return false
+end
+
 -- A grey item is only junk-SELLABLE when it passes the user's junk rules:
--- never profession tools, optionally never equippable items or profession
--- reagents/trade goods, and never above the per-item value cap (copper,
--- 0 = unlimited). Classification (`isJunk`) stays purely quality-based so
--- the Junk filter/badge still show every grey item.
+-- never quest items or profession tools, optionally never equippable items or
+-- profession reagents/trade goods, and never above the per-item value cap
+-- (copper, 0 = unlimited). Classification (`isJunk`) stays purely quality-based
+-- so the Junk filter still shows every grey item; the slot coin badge follows
+-- `IsJunkSellable` so it reflects what Sell Junk will actually sell.
 function Engine:IsJunkSellable(rec)
-  if not rec or rec.empty or not rec.isJunk then return false end
-  if TOOL_ITEM_IDS[tonumber(rec.itemID)] then return false end
+  if not rec or rec.empty or not rec.isJunk or rec.isQuest then return false end
+  if self:IsProfessionTool(rec) then return false end
   local db = ns.db
   if db then
-    if db.junkExcludeEquippable ~= false and type(rec.equipLoc) == "string" and rec.equipLoc ~= "" then
-      return false
+    if db.junkExcludeEquippable ~= false then
+      if ns.Compat and type(ns.Compat.IsEquippableItem) == "function" then
+        if ns.Compat.IsEquippableItem(rec) then return false end
+      elseif type(rec.equipLoc) == "string" and rec.equipLoc ~= ""
+          and rec.equipLoc ~= "INVTYPE_NON_EQUIP" and rec.equipLoc ~= "INVTYPE_NON_EQUIP_IGNORE" then
+        return false
+      end
     end
     if db.junkExcludeProfessions ~= false
         and (rec.isCraftingReagent == true or rec.category == "trade"
@@ -128,6 +150,7 @@ function Engine:BuildSlotRecord(bag, slot, bagMeta)
     locked = info.locked,
     isBound = info.isBound,
     readable = info.readable,
+    hasLoot = info.hasLoot == true,
     hasNoValue = info.hasNoValue,
     sellPrice = tonumber(sellPrice) or 0,
     classID = classID or -1,

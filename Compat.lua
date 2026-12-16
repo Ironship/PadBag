@@ -357,13 +357,14 @@ function Compat.GetBagItemInfo(bag, slot)
         isBound = info.isBound == true,
         quality = tonumber(info.quality) or 1,
         readable = info.isReadable == true,
+        hasLoot = info.hasLoot == true,
         hasNoValue = info.hasNoValue == true,
       }
     end
     return nil
   end
   if type(GetContainerItemInfo) == "function" then
-    local icon, count, locked, quality, readable, _, link, _, noValue, itemID, isBound = GetContainerItemInfo(bag, slot)
+    local icon, count, locked, quality, readable, lootable, link, _, noValue, itemID, isBound = GetContainerItemInfo(bag, slot)
     if itemID or link then
       return {
         itemID = itemID,
@@ -374,6 +375,7 @@ function Compat.GetBagItemInfo(bag, slot)
         isBound = isBound == true,
         quality = tonumber(quality) or 1,
         readable = readable == true,
+        hasLoot = lootable == true,
         hasNoValue = noValue == true,
       }
     end
@@ -654,9 +656,14 @@ local function getPetKnownPrefix()
   return petKnownPrefix
 end
 
+local actionScanCache = {}
+local actionScanCacheCount = 0
+
 function Compat.InvalidateKnownCache()
   for k in pairs(stateCache) do stateCache[k] = nil end
   stateCacheCount = 0
+  for k in pairs(actionScanCache) do actionScanCache[k] = nil end
+  actionScanCacheCount = 0
 end
 
 function Compat.IsAlreadyKnownAddonLoaded()
@@ -971,57 +978,101 @@ end
 ------------------------------------------------------------------------
 -- Primary bag-item action (what Right-Click / [X] will do right now):
 -- context overrides first (sell at a merchant, deposit at a bank, attach
--- to mail, give to trade), then item-kind verbs (apply a poison/lure/oil
--- to your weapon, eat/drink, equip, or plain use). Returns
--- { kind, icon, labelKey, swap } or nil when there is no clear action.
+-- to mail when Send tab is active, give to trade), then item-kind verbs
+-- (equip, read, learn, open, consumable kinds via Enum.ItemConsumableSubclass,
+-- weapon/lure apply, or plain use).
+--
+-- Returns { kind, icon, labelKey, cursorToken } or nil.
+-- `cursorToken` is ONLY set for built-in WoW SetCursor tokens
+-- (BUY_CURSOR, MAIL_CURSOR, ATTACK_CURSOR, INTERACT_CURSOR); actions without
+-- a native OS cursor omit `cursorToken` so Panel displays a crisp cursor-
+-- following 22x22 icon badge (WoW ignores arbitrary SetCursor icon paths).
 ------------------------------------------------------------------------
 
 local PRIMARY_ACTION_ICONS = {
-  sell = "Interface\\Icons\\INV_Misc_Coin_02",
+  sell    = "Interface\\Icons\\INV_Misc_Coin_02",
   deposit = "Interface\\Icons\\INV_Box_01",
-  attach = "Interface\\Icons\\INV_Letter_15",
-  trade = "Interface\\Icons\\INV_Misc_Bag_08",
-  apply = "Interface\\Icons\\INV_Sword_04",
-  food = "Interface\\Icons\\INV_Misc_Food_01",
-  equip = "Interface\\Icons\\INV_Misc_Gear_01",
-  use = "Interface\\Icons\\INV_Misc_Gear_01",
-  read = "Interface\\Icons\\INV_Misc_Book_09",
-  learn = "Interface\\Icons\\INV_Misc_Book_09",
-  open = "Interface\\Icons\\INV_Box_01",
-  scroll = "Interface\\Icons\\INV_Misc_Scroll_03",
-  potion = "Interface\\Icons\\INV_Potion_54",
+  attach  = "Interface\\Icons\\INV_Letter_15",
+  trade   = "Interface\\Icons\\INV_Misc_Bag_08",
+  apply   = "Interface\\Icons\\INV_Sword_04",
+  lure    = "Interface\\Icons\\Trade_Fishing",
+  food    = "Interface\\Icons\\INV_Misc_Food_15",
+  potion  = "Interface\\Icons\\INV_Potion_54",
+  scroll  = "Interface\\Icons\\INV_Scroll_03",
+  equip   = "Interface\\Icons\\INV_Chest_Chain_05",
+  read    = "Interface\\Icons\\INV_Misc_Book_09",
+  learn   = "Interface\\Icons\\INV_Scroll_06",
+  open    = "Interface\\Icons\\INV_Box_02",
+  use     = "Interface\\Icons\\INV_Misc_Gear_01",
 }
 
--- Well-known weapon-applied consumables whose subclass is not always
--- reported as Item Enhancements across clients (fishing lures + oils).
-local WEAPON_APPLY_ITEM_IDS = {
-  [5899] = true, [6529] = true, [6533] = true, [6802] = true, [8485] = true,
-  [9149] = true, [22650] = true, [8923] = true, [20748] = true, [20749] = true,
+-- Verified Classic/Forever fishing lures & weapon oils (oils/poisons/stones
+-- also match via ItemEnhancement subclass and Use:-line scanning below).
+local FISHING_LURE_ITEM_IDS = {
+  [6529] = true, -- Shiny Bauble
+  [6530] = true, -- Nightcrawlers
+  [6532] = true, -- Bright Baubles
+  [6533] = true, -- Aquadynamic Fish Attractor
 }
 
--- Localized itemSubType fragments (client language, from GetItemInfo).
--- Subclass IDs alone proved unreliable across clients (e.g. food landing
--- in the weapon-apply bucket on Forever), so subtype text is checked first
--- for the consumable kinds and the numeric subclass is only a fallback.
+local WEAPON_OIL_ITEM_IDS = {
+  [20748] = true, -- Brilliant Mana Oil
+  [20749] = true, -- Brilliant Wizard Oil
+  [20750] = true, -- Wizard Oil
+}
+
+-- Localized itemSubType fragments — consulted ONLY for class 0 (Consumable)
+-- when the numeric subclass is Generic (0) or Other (8) or unmapped.
 local FOOD_SUBTYPE_PATTERNS = {
   "food & drink", "food", "essen", "trinken", "jedzenie", "picie",
   "nourriture", "comida", "cibo", "еда", "음식", "食物",
 }
 
 local SCROLL_SUBTYPE_PATTERNS = {
-  "scroll", "schriftrolle", "zwój", "parchemin", "pergamino",
-  "pergaminho", "pergamena", "свиток", "두루마리", "卷轴", "卷軸",
+  "scroll", "schriftrolle", "zwój", "zwoje", "parchemin", "pergamino",
+  "pergaminho", "pergamena", "свиток", "свитки", "두루마리", "卷轴", "卷軸",
 }
 
 local POTION_SUBTYPE_PATTERNS = {
-  "potion", "elixir", "flask", "trank", "elixier", "mikstura", "eliksir",
-  "flakon", "flaszka", "poción", "poção", "pozione", "elisir", "fialetta",
-  "зелье", "эликсир", "колба", "물약", "영약", "플라스크",
-  "药水", "精灵", "烧瓶", "藥水", "燒瓶",
+  "potion", "elixir", "flask", "trank", "tränke", "elixier", "fläschchen",
+  "flacon", "mikstura", "eliksir", "flakon", "flaszka",
+  "poción", "poção", "frasco", "pozione", "elisir", "ampolla",
+  "зелье", "зелья", "эликсир", "настой", "колба",
+  "물약", "영약", "플라스크", "药水", "合剂", "药剂", "藥水", "精煉",
 }
 
-local POISON_SUBTYPE_PATTERNS = {
-  "poison", "gift", "trucizna", "veneno", "veleno", "яд", "독", "毒药", "毒藥",
+local ENHANCE_SUBTYPE_PATTERNS = {
+  "enhancement", "gegenstandsverbesserung", "verbesserung", "poison",
+  "trucizna", "amélioration", "mejora", "veneno", "melhoria", "miglioramento",
+  "veleno", "улучшение", "яд", "아이템 강화", "독", "物品强化", "物品強化",
+}
+
+local LURE_USE_PATTERNS = {
+  "fishing pole", "fishing rod", "angelrute", "wędk", "canne à pêche",
+  "caña de pescar", "vara de pescar", "canna da pesca", "удочк", "낚싯대",
+  "鱼竿", "魚竿",
+}
+
+local WEAPON_USE_PATTERNS = {
+  "your weapon", "a weapon", "target weapon", "bladed weapon", "blunt weapon",
+  "melee weapon", "ranged weapon", "coat ", "coat your",
+  "waffe", "klingenwaffe", "stumpfe waffe", "nahkampfwaffe",
+  "broń", "broni", "votre arme", "une arme", "arme tranchante", "arme contondante",
+  "tu arma", "un arma", "sua arma", "la tua arma", "un'arma",
+  "оружи", "наносит яд", "무기", "武器",
+}
+
+local USE_LINE_PREFIXES = {
+  "use:", "benutzen:", "użyj:", "utiliser :", "utiliser:", "utilisez:",
+  "uso:", "usar:", "usa:", "использование:", "использовать:", "사용 효과:", "사용:",
+  "使用：", "使用:",
+}
+
+local OPENABLE_PATTERNS = {
+  "right click to open", "rechtsklick zum öffnen", "kliknij prawym, aby otworzyć",
+  "clic droit pour ouvrir", "clic derecho para abrir", "clique com o botão direito para abrir",
+  "clic destro per aprire", "щелкните правой кнопкой", "우클릭하여 열기",
+  "右键点击打开", "右鍵點擊開啟",
 }
 
 local function subtypeHas(rec, patterns)
@@ -1033,19 +1084,22 @@ local function subtypeHas(rec, patterns)
   return false
 end
 
-local WEAPON_APPLY_PATTERNS = {
-  "weapon", "fishing pole", "fishing rod", "your weapon",
-  "waffe", "angelrute",
-  "broń", "wędk",
-  "votre arme", "canne à pêche", "pêche",
-  "arma", "caña de pescar",
-  "оружи", "удочк",
-  "무기", "낚싯대",
-  "武器", "鱼竿", "魚竿",
-}
+local function isItemSpellPresent(item)
+  if not item then return false end
+  if type(C_Item) == "table" and type(C_Item.GetItemSpell) == "function" then
+    local ok, sp = pcall(C_Item.GetItemSpell, item)
+    if ok and sp ~= nil and sp ~= "" then return true end
+  end
+  if type(GetItemSpell) == "function" then
+    local ok, sp = pcall(GetItemSpell, item)
+    if ok and sp ~= nil and sp ~= "" then return true end
+  end
+  return false
+end
 
 local function isItemUsable(item)
   if not item then return false end
+  if isItemSpellPresent(item) then return true end
   if type(C_Item) == "table" and type(C_Item.IsUsableItem) == "function" then
     local ok, usable = pcall(C_Item.IsUsableItem, item)
     if ok and (usable == true or usable == 1) then return true end
@@ -1057,33 +1111,64 @@ local function isItemUsable(item)
   return false
 end
 
--- Localized "Use:" tooltip prefixes. Used as a fallback when IsUsableItem
--- says no (level/power/cooldown requirements) but the item clearly has an
--- on-use effect — and to keep raw cooking ingredients (no Use line) from
--- being labelled as food you can eat.
-local USE_LINE_PATTERNS = {
-  "use:", "use ", "benutzen", "użyj", "utiliser", "utilisez",
-  "usar", "usa:", "использовать", "사용", "使用",
-}
-
-local function tooltipHasUseLine(rec)
-  if not rec or rec.bag == nil or rec.slot == nil then return false end
-  local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
-  for _, row in ipairs(lines) do
-    local text = Compat.LowerUTF8((row.lt or "") .. " " .. (row.rt or ""))
-    if text ~= "" then
-      for _, pat in ipairs(USE_LINE_PATTERNS) do
-        if text:find(pat, 1, true) then return true end
-      end
-    end
+local function startsWithAny(low, prefixes, nativePrefix)
+  if nativePrefix and nativePrefix ~= "" and low:sub(1, #nativePrefix) == nativePrefix then
+    return true
+  end
+  for _, pat in ipairs(prefixes) do
+    if low:sub(1, #pat) == pat then return true end
   end
   return false
 end
 
-local function isUsableOrUseLine(rec, allowScan)
-  if isItemUsable(rec.link or rec.itemID) then return true end
-  if allowScan then return tooltipHasUseLine(rec) end
+local function containsAny(low, patterns)
+  for _, pat in ipairs(patterns) do
+    if low:find(pat, 1, true) then return true end
+  end
   return false
+end
+
+-- Scans tooltip lines 2..N once per cached link/itemID and returns
+-- { hasUse, hasOpen, useWeapon, useLure }. Never matches line 1 (item name)
+-- or incidental flavor text outside the anchored Use: line.
+local function getTooltipActionFlags(rec)
+  if not rec or rec.bag == nil or rec.slot == nil then
+    return { hasUse = false, hasOpen = false, useWeapon = false, useLure = false }
+  end
+  local cacheKey = rec.link or rec.itemID
+  if cacheKey and actionScanCache[cacheKey] then
+    return actionScanCache[cacheKey]
+  end
+  local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
+  local nativeUse = type(_G.ITEM_SPELL_TRIGGER_ONUSE) == "string" and Compat.LowerUTF8(_G.ITEM_SPELL_TRIGGER_ONUSE) or nil
+  local nativeOpen = type(_G.ITEM_OPENABLE) == "string" and Compat.LowerUTF8(_G.ITEM_OPENABLE) or nil
+  local flags = { hasUse = false, hasOpen = false, useWeapon = false, useLure = false }
+  for i = 2, #lines do
+    local raw = stripColor(lines[i].lt or "")
+    local low = Compat.LowerUTF8(raw:match("^%s*(.-)%s*$") or "")
+    if low ~= "" then
+      if (nativeOpen and nativeOpen ~= "" and low == nativeOpen) or containsAny(low, OPENABLE_PATTERNS) then
+        flags.hasOpen = true
+      end
+      if startsWithAny(low, USE_LINE_PREFIXES, nativeUse) then
+        flags.hasUse = true
+        if containsAny(low, LURE_USE_PATTERNS) then
+          flags.useLure = true
+        elseif containsAny(low, WEAPON_USE_PATTERNS) then
+          flags.useWeapon = true
+        end
+      end
+    end
+  end
+  if cacheKey and #lines > 0 then
+    if actionScanCacheCount >= 512 then
+      for k in pairs(actionScanCache) do actionScanCache[k] = nil end
+      actionScanCacheCount = 0
+    end
+    actionScanCache[cacheKey] = flags
+    actionScanCacheCount = actionScanCacheCount + 1
+  end
+  return flags
 end
 
 local EQUIP_LOCS = {
@@ -1096,19 +1181,20 @@ local EQUIP_LOCS = {
   ["INVTYPE_WEAPONOFFHAND"] = true, ["INVTYPE_SHIELD"] = true, ["INVTYPE_RANGED"] = true,
   ["INVTYPE_RANGEDRIGHT"] = true, ["INVTYPE_THROWN"] = true, ["INVTYPE_RELIC"] = true,
   ["INVTYPE_BAG"] = true, ["INVTYPE_QUIVER"] = true, ["INVTYPE_AMMO"] = true,
-  ["INVTYPE_HOLDABLE"] = true,
+  ["INVTYPE_HOLDABLE"] = true, ["INVTYPE_PROFESSION_TOOL"] = true, ["INVTYPE_PROFESSION_GEAR"] = true,
 }
 
-local function isItemEquippable(rec)
-  if not rec then return false end
+function Compat.IsEquippableItem(rec)
+  if not rec or rec.empty then return false end
   local cid = tonumber(rec.classID)
-  -- Consumables (scrolls, potions, food, ...) are USED, never equipped, even
-  -- when a client reports them as equippable (e.g. Scroll of Spirit showed
-  -- up as "Equip" because IsEquippableItem returned true for it).
+  -- Consumables (scrolls, potions, food, ...) are USED, never equipped.
   if cid == 0 then return false end
   if type(rec.equipLoc) == "string" and EQUIP_LOCS[rec.equipLoc] then return true end
-  -- Fall back to the client API only for the wearable classes.
-  if cid ~= 2 and cid ~= 4 and cid ~= 1 and cid ~= 6 and cid ~= 11 then return false end
+  -- Explicit non-equip sentinel returned by some clients must return false.
+  if rec.equipLoc == "INVTYPE_NON_EQUIP" or rec.equipLoc == "INVTYPE_NON_EQUIP_IGNORE" then
+    return false
+  end
+  if cid ~= 1 and cid ~= 2 and cid ~= 4 and cid ~= 6 and cid ~= 11 and cid ~= 19 then return false end
   local item = rec.link or rec.itemID
   if not item then return false end
   if type(C_Item) == "table" and type(C_Item.IsEquippableItem) == "function" then
@@ -1122,135 +1208,173 @@ local function isItemEquippable(rec)
   return false
 end
 
--- Strong weapon-apply signals: known item IDs and subclass 5
--- "Item Enhancements" (poisons, oils, sharpening stones, fishing lures).
-local function isWeaponApplyStrongItem(rec)
-  local id = tonumber(rec.itemID)
-  if id and WEAPON_APPLY_ITEM_IDS[id] then return true end
-  local cid = tonumber(rec.classID)
-  local scid = tonumber(rec.subClassID) or 0
-  if (cid == 0 or cid == 15) and scid == 5 then return true end
-  return false
+local function consumableSubclassKind(rec)
+  local scid = tonumber(rec.subClassID)
+  local cs = type(Enum) == "table" and Enum.ItemConsumableSubclass or nil
+  local subPotion  = (cs and cs.Potion) or 1
+  local subElixir  = (cs and cs.Elixir) or 2
+  local subFlask   = (cs and (cs.Flask or cs.FlasksPhials)) or 3
+  local subScroll  = (cs and cs.Scroll) or 4
+  local subFood    = (cs and (cs.Foodanddrink or cs.FoodAndDrink)) or 5
+  local subEnhance = (cs and (cs.Itemenhancement or cs.ItemEnhancement)) or 6
+  local subBandage = (cs and cs.Bandage) or 7
+
+  if scid == subPotion or scid == subElixir or scid == subFlask then return "potion" end
+  if scid == subScroll then return "scroll" end
+  if scid == subFood then return "food" end
+  if scid == subEnhance then return "enhance" end
+  if scid == subBandage then return "use" end
+
+  -- Generic (0) / Other (8) / unmapped subclass: consult localized itemSubType.
+  if subtypeHas(rec, SCROLL_SUBTYPE_PATTERNS) then return "scroll" end
+  if subtypeHas(rec, FOOD_SUBTYPE_PATTERNS) then return "food" end
+  if subtypeHas(rec, POTION_SUBTYPE_PATTERNS) then return "potion" end
+  if subtypeHas(rec, ENHANCE_SUBTYPE_PATTERNS) then return "enhance" end
+  if type(GetLocale) == "function" and GetLocale() == "deDE" and subtypeHas(rec, { "gift" }) then
+    return "enhance"
+  end
+  return nil
 end
 
--- Weak fallback: scan the tooltip Use line for weapon/fishing-pole wording
--- in the client's own language. Only consulted AFTER the explicit consumable
--- subcategories (food/scrolls/potions) so those can never be misread as
--- weapon applications from incidental tooltip wording.
-local function isWeaponApplyByTooltip(rec)
-  local cid = tonumber(rec.classID)
-  local scid = tonumber(rec.subClassID) or 0
-  if (cid == 0 or cid == 15) and rec.bag ~= nil and rec.slot ~= nil
-      and scid ~= 1 and scid ~= 2 and scid ~= 3 and scid ~= 4 and scid ~= 6 then
-    local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
-    for _, row in ipairs(lines) do
-      local text = Compat.LowerUTF8((row.lt or "") .. " " .. (row.rt or ""))
-      if text ~= "" then
-        for _, pat in ipairs(WEAPON_APPLY_PATTERNS) do
-          if text:find(pat, 1, true) then return true end
-        end
-      end
-    end
-  end
-  return false
+local function makeAction(kind, labelKey, cursorToken)
+  return {
+    kind = kind,
+    icon = PRIMARY_ACTION_ICONS[kind] or PRIMARY_ACTION_ICONS.use,
+    labelKey = labelKey,
+    cursorToken = cursorToken,
+  }
+end
+
+local function isShownFrame(f)
+  return type(f) == "table" and type(f.IsShown) == "function" and (not not f:IsShown())
 end
 
 function Compat.GetPrimaryBagAction(rec)
   if not rec or rec.empty or rec.locked then return nil end
 
-  -- 1. Interaction-context verbs (mirror Engine:ContextTransfer).
+  -- 1. Interaction-context verbs (mirror what Right-Click actually executes).
   local ctx = Compat.GetInteractionContext()
   if ctx == "merchant" and (tonumber(rec.sellPrice) or 0) > 0 and not rec.hasNoValue then
-    return { kind = "sell", icon = PRIMARY_ACTION_ICONS.sell, labelKey = "menuSell", swap = true, cursor = "BUY_CURSOR" }
+    return makeAction("sell", "menuSell", "BUY_CURSOR")
   end
   if ctx == "bank" then
-    return { kind = "deposit", icon = PRIMARY_ACTION_ICONS.deposit, labelKey = "menuDeposit", swap = true, cursor = "Interface/Icons/INV_Box_01.crosshair" }
+    return makeAction("deposit", "menuDeposit", nil)
   end
   if ctx == "mail" then
-    return { kind = "attach", icon = PRIMARY_ACTION_ICONS.attach, labelKey = "menuAttach", swap = true, cursor = "MAIL_CURSOR" }
+    local canAttach = true
+    if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsShown) == "function" and _G.PadMailAPI.IsShown() then
+      if type(_G.PadMailAPI.IsSendTabOpen) == "function" then
+        canAttach = _G.PadMailAPI.IsSendTabOpen() == true
+      end
+    elseif isShownFrame(_G.MailFrame) and not isShownFrame(_G.SendMailFrame) then
+      canAttach = false
+    end
+    if canAttach then
+      return makeAction("attach", "menuAttach", "MAIL_CURSOR")
+    end
   end
   if ctx == "trade" then
-    return { kind = "trade", icon = PRIMARY_ACTION_ICONS.trade, labelKey = "menuTrade", swap = true, cursor = "INTERACT_CURSOR" }
+    return makeAction("trade", "menuTrade", nil)
   end
 
+  local id = tonumber(rec.itemID)
   local cid = tonumber(rec.classID)
   local scid = tonumber(rec.subClassID) or 0
-  local isConsumable = (cid == 0 or cid == 15)
 
-  -- 2. Equippable gear, weapons and bags.
-  if isItemEquippable(rec) then
-    return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true, cursor = "Interface/Icons/INV_Misc_Gear_01.crosshair" }
+  -- 2. Equippable gear, weapons, bags and profession tools.
+  if Compat.IsEquippableItem(rec) then
+    return makeAction("equip", "actEquip", nil)
   end
 
-  -- 3. Readable books/letters are read on use.
+  -- 3. Readable books/letters.
   if rec.readable then
-    return { kind = "read", icon = PRIMARY_ACTION_ICONS.read, labelKey = "actRead", swap = false, cursor = "INTERACT_CURSOR" }
+    return makeAction("read", "actRead", nil)
   end
 
-  -- 4. Recipes/plans/patterns (class 9) are learned on use.
-  if cid == 9 and isUsableOrUseLine(rec, true) then
-    return { kind = "learn", icon = PRIMARY_ACTION_ICONS.learn, labelKey = "actLearn", swap = false, cursor = "INTERACT_CURSOR" }
+  -- 4. Verified fishing lures & weapon oils.
+  if id and FISHING_LURE_ITEM_IDS[id] then
+    return makeAction("lure", "actApplyWeapon", nil)
+  end
+  if id and WEAPON_OIL_ITEM_IDS[id] then
+    return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
   end
 
-  -- 5. Non-equippable containers (lockboxes, crates) are opened on use.
-  --    Equippable bags already returned as Equip above.
-  if cid == 1 then
-    return { kind = "open", icon = PRIMARY_ACTION_ICONS.open, labelKey = "actOpen", swap = true, cursor = "INTERACT_CURSOR" }
+  -- 5. Lockboxes / clams / crates with direct hasLoot flag (or non-equippable container).
+  if rec.hasLoot or cid == 1 then
+    return makeAction("open", "actOpen", nil)
   end
 
-  -- 6-8. Consumable kinds are decided by the LOCALIZED SUBTYPE TEXT first
-  --    (scroll > food > potion/elixir > poison): numeric subclass IDs are
-  --    shifted on some clients (e.g. Forever reports scrolls as subclass 4
-  --    and food as 5), so a numeric match must never override a clear
-  --    subtype. Numeric subclasses are only a fallback when the subtype
-  --    text matches none of the lists. All of these run before the numeric
-  --    weapon-apply check so food/scrolls/elixirs can never show the sword.
-  if isConsumable and isUsableOrUseLine(rec, true) then
-    if subtypeHas(rec, SCROLL_SUBTYPE_PATTERNS) then
-      return { kind = "scroll", icon = PRIMARY_ACTION_ICONS.scroll, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Misc_Scroll_03.crosshair" }
-    end
-    if subtypeHas(rec, FOOD_SUBTYPE_PATTERNS) then
-      return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
-    end
-    if subtypeHas(rec, POTION_SUBTYPE_PATTERNS) then
-      return { kind = "potion", icon = PRIMARY_ACTION_ICONS.potion, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Potion_54.crosshair" }
-    end
-    if subtypeHas(rec, POISON_SUBTYPE_PATTERNS) then
-      return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
-    end
-    if scid == 3 then
-      return { kind = "scroll", icon = PRIMARY_ACTION_ICONS.scroll, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Misc_Scroll_03.crosshair" }
-    end
-    if scid == 4 then
-      return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
-    end
-    if scid == 1 or scid == 2 then
-      return { kind = "potion", icon = PRIMARY_ACTION_ICONS.potion, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Potion_54.crosshair" }
-    end
+  local itemRef = rec.link or rec.itemID
+  local usableFast = isItemUsable(itemRef)
+  local scanFlags = nil
+  local function flags()
+    if not scanFlags then scanFlags = getTooltipActionFlags(rec) end
+    return scanFlags
   end
 
-  -- 9. Poisons / oils / stones / fishing lures apply to your weapon
-  --    (strong signals: known item IDs + Item Enhancements subclass).
-  if isWeaponApplyStrongItem(rec) then
-    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
+  -- 6. Recipes / plans / patterns (class 9).
+  if cid == 9 and (usableFast or flags().hasUse) then
+    return makeAction("learn", "actLearn", nil)
   end
 
-  -- 10. Weak weapon-apply fallback from the tooltip text (unknown subclasses).
-  if isWeaponApplyByTooltip(rec) then
-    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
+  -- 7. Retail / modern Item Enhancement class (class 8).
+  if cid == 8 then
+    local f = flags()
+    if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+    if usableFast or f.hasUse then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
   end
 
-  -- 11. Anything else usable (bandages, explosives, keys, hearthstones,
-  --     toys, pets, mounts, usable quest items, ...). Keep the item's own
-  --     icon in the inspector; the slot badge + verb (and the interact
-  --     cursor in MKB mode) carry the signal. The tooltip Use-line fallback
-  --     is limited to plausibly-usable classes so reagent/trade-goods
-  --     hovers stay cheap and badge-free.
-  local allowScan = (cid == 0 or cid == 9 or cid == 12 or cid == 15 or cid == nil or cid == -1
-    or rec.category == "consumable" or rec.category == "misc" or rec.category == "quest")
-  if isUsableOrUseLine(rec, allowScan) then
-    return { kind = "use", icon = PRIMARY_ACTION_ICONS.use, labelKey = "actUseItem", swap = false, cursor = "INTERACT_CURSOR" }
+  -- 8. Consumables (strictly class 0 — NEVER class 15 Miscellaneous, so
+  --    Hearthstones/Pets/Mounts cannot collide with Food/Potion/Enhancement).
+  if cid == 0 then
+    local ck = consumableSubclassKind(rec)
+    if ck == "enhance" then
+      local f = flags()
+      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+    end
+    if usableFast or flags().hasUse then
+      if ck == "scroll" then return makeAction("scroll", "actUseItem", nil) end
+      if ck == "food" then return makeAction("food", "actEatDrink", nil) end
+      if ck == "potion" then return makeAction("potion", "actUseItem", nil) end
+      if ck == "use" then return makeAction("use", "actUseItem", "INTERACT_CURSOR") end
+      local f = flags()
+      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+      return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+    end
+    return nil
   end
+
+  -- 9. Openable Misc / Quest containers (lockboxes when hasLoot wasn't populated).
+  if cid == 15 or cid == 12 then
+    local f = flags()
+    if f.hasOpen then return makeAction("open", "actOpen", nil) end
+    if (cid == 15 and (scid == 0 or scid == 4)) then
+      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+    end
+    if usableFast or f.hasUse then
+      return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+    end
+    return nil
+  end
+
+  -- 10. Trade goods (class 7): only when truly usable (e.g. classic poisons/stones
+  --     or explosives), never raw fish/cloth/herbs/ore/reagents.
+  if cid == 7 and usableFast then
+    local f = flags()
+    if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+    if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+    return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+  end
+
+  -- 11. Any other plausibly-usable item (e.g. unknown classID before cache warm).
+  if (cid == nil or cid == -1 or rec.category == "consumable" or rec.category == "misc" or rec.category == "quest")
+      and (usableFast or flags().hasUse) then
+    return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+  end
+
   return nil
 end
 
@@ -1285,10 +1409,6 @@ end
 ------------------------------------------------------------------------
 -- Interaction Context (Merchant, Bank, Mail, AH, Trade)
 ------------------------------------------------------------------------
-
-local function isShownFrame(f)
-  return type(f) == "table" and type(f.IsShown) == "function" and f:IsShown() == true
-end
 
 local function isInteracting(enumKey)
   if type(C_PlayerInteractionManager) == "table"
@@ -1661,48 +1781,178 @@ Compat.THEME_ORDER = { "classic", "modern", "transparent", "midnight" }
 
 local THEME_PALETTES = {
   classic = {
-    pane = { 1.00, 0.96, 0.88 }, paneAlpha = 1.0,
-    colors = {},
+    window    = { 0.11, 0.09, 0.06, 0.96 },
+    titleBg   = { 0.13, 0.09, 0.05, 0.96 },
+    frameTint = nil,
+    pane      = { 1.00, 0.96, 0.88 },
+    paneAlpha = 1.00,
+    paneBd    = nil,
+    colors    = {},
   },
   modern = {
-    pane = { 0.10, 0.12, 0.16 }, paneAlpha = 0.97,
-    colors = {
-      rowBg = { 0.13, 0.15, 0.19, 0.96 }, rowHov = { 0.20, 0.24, 0.31, 0.98 }, rowBd = { 0.35, 0.42, 0.52, 1.00 },
-      hotBg = { 0.16, 0.23, 0.30, 0.97 }, hotBd = { 0.45, 0.75, 0.95, 1.00 },
-      emptyBg = { 0.10, 0.12, 0.16, 0.55 }, emptyBd = { 0.30, 0.38, 0.48, 0.70 },
-      slotBg = { 0.07, 0.09, 0.12, 0.97 }, slotBd = { 0.38, 0.48, 0.60, 1.00 },
-      barBg = { 0.08, 0.10, 0.13, 0.95 }, barBd = { 0.32, 0.40, 0.50, 0.95 },
-      insetBg = { 0.11, 0.13, 0.18, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 1.00 },
+    window    = { 0.08, 0.09, 0.13, 0.96 },
+    titleBg   = { 0.06, 0.08, 0.11, 0.98 },
+    frameTint = { 0.62, 0.68, 0.78, 1.00 },
+    pane      = { 0.10, 0.12, 0.16 },
+    paneAlpha = 0.96,
+    paneBd    = { 0.30, 0.37, 0.47, 0.95 },
+    colors    = {
+      rowBg   = { 0.13, 0.15, 0.20, 0.95 }, rowHov  = { 0.20, 0.24, 0.31, 0.98 }, rowBd   = { 0.35, 0.42, 0.52, 0.95 },
+      hotBg   = { 0.16, 0.23, 0.30, 0.97 }, hotBd   = { 0.45, 0.75, 0.95, 1.00 },
+      emptyBg = { 0.09, 0.11, 0.14, 0.52 }, emptyBd = { 0.30, 0.38, 0.48, 0.68 },
+      slotBg  = { 0.07, 0.09, 0.12, 0.96 }, slotBd  = { 0.38, 0.48, 0.60, 0.95 },
+      barBg   = { 0.07, 0.09, 0.12, 0.95 }, barBd   = { 0.32, 0.40, 0.50, 0.95 },
+      insetBg = { 0.09, 0.11, 0.15, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 0.95 },
+      pillBg  = { 0.05, 0.07, 0.09, 0.96 }, pillBd  = { 0.40, 0.50, 0.63, 0.95 },
+      paperBg = { 0.06, 0.08, 0.11, 0.88 }, paperBd = { 0.34, 0.42, 0.52, 0.85 },
+      popBg   = { 0.07, 0.09, 0.13, 0.98 }, popBd   = { 0.45, 0.75, 0.95, 1.00 },
       inkRule = { 0.45, 0.55, 0.68, 0.55 },
     },
   },
   transparent = {
-    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.30,
-    colors = {
-      rowBg = { 0.08, 0.09, 0.11, 0.48 }, rowHov = { 0.16, 0.18, 0.22, 0.58 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
-      hotBg = { 0.12, 0.20, 0.26, 0.58 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
-      emptyBg = { 0.06, 0.07, 0.09, 0.35 }, emptyBd = { 0.35, 0.42, 0.52, 0.50 },
-      slotBg = { 0.05, 0.06, 0.08, 0.52 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
-      barBg = { 0.05, 0.06, 0.08, 0.45 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
-      insetBg = { 0.07, 0.08, 0.10, 0.50 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
-      inkRule = { 0.50, 0.58, 0.70, 0.40 },
+    window    = { 0.04, 0.05, 0.06, 0.34 },
+    titleBg   = { 0.04, 0.05, 0.07, 0.68 },
+    frameTint = { 0.74, 0.80, 0.90, 0.92 },
+    pane      = { 0.05, 0.06, 0.08 },
+    paneAlpha = 0.36,
+    paneBd    = { 0.54, 0.62, 0.74, 0.72 },
+    colors    = {
+      rowBg   = { 0.07, 0.08, 0.11, 0.56 }, rowHov  = { 0.14, 0.17, 0.22, 0.72 }, rowBd   = { 0.48, 0.54, 0.64, 0.78 },
+      hotBg   = { 0.11, 0.19, 0.26, 0.68 }, hotBd   = { 0.55, 0.80, 0.98, 0.95 },
+      emptyBg = { 0.05, 0.07, 0.09, 0.28 }, emptyBd = { 0.42, 0.49, 0.59, 0.55 },
+      slotBg  = { 0.05, 0.06, 0.08, 0.60 }, slotBd  = { 0.46, 0.55, 0.66, 0.82 },
+      barBg   = { 0.05, 0.06, 0.08, 0.54 }, barBd   = { 0.41, 0.48, 0.58, 0.75 },
+      insetBg = { 0.05, 0.07, 0.09, 0.60 }, insetBd = { 0.44, 0.51, 0.61, 0.80 },
+      pillBg  = { 0.04, 0.05, 0.07, 0.72 }, pillBd  = { 0.50, 0.58, 0.70, 0.85 },
+      paperBg = { 0.05, 0.06, 0.08, 0.66 }, paperBd = { 0.45, 0.53, 0.64, 0.78 },
+      popBg   = { 0.06, 0.08, 0.11, 0.97 }, popBd   = { 0.55, 0.80, 0.98, 0.95 },
+      inkRule = { 0.58, 0.67, 0.80, 0.52 },
     },
   },
   midnight = {
-    pane = { 0.06, 0.05, 0.13 }, paneAlpha = 0.98,
-    colors = {
-      rowBg = { 0.11, 0.10, 0.20, 0.96 }, rowHov = { 0.18, 0.16, 0.32, 0.98 }, rowBd = { 0.42, 0.36, 0.62, 1.00 },
-      hotBg = { 0.20, 0.16, 0.34, 0.97 }, hotBd = { 0.72, 0.58, 1.00, 1.00 },
-      emptyBg = { 0.08, 0.07, 0.16, 0.55 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
-      slotBg = { 0.06, 0.05, 0.12, 0.97 }, slotBd = { 0.46, 0.38, 0.68, 1.00 },
-      barBg = { 0.06, 0.05, 0.13, 0.95 }, barBd = { 0.38, 0.32, 0.58, 0.95 },
-      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 1.00 },
-      inkRule = { 0.48, 0.40, 0.72, 0.55 },
+    window    = { 0.05, 0.05, 0.12, 0.96 },
+    titleBg   = { 0.07, 0.05, 0.16, 0.98 },
+    frameTint = { 0.62, 0.54, 0.84, 1.00 },
+    pane      = { 0.07, 0.06, 0.15 },
+    paneAlpha = 0.96,
+    paneBd    = { 0.36, 0.30, 0.54, 0.95 },
+    colors    = {
+      rowBg   = { 0.11, 0.10, 0.20, 0.95 }, rowHov  = { 0.18, 0.16, 0.32, 0.98 }, rowBd   = { 0.42, 0.36, 0.62, 0.95 },
+      hotBg   = { 0.20, 0.16, 0.34, 0.97 }, hotBd   = { 0.72, 0.58, 1.00, 1.00 },
+      emptyBg = { 0.08, 0.07, 0.15, 0.52 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
+      slotBg  = { 0.06, 0.05, 0.12, 0.96 }, slotBd  = { 0.46, 0.38, 0.68, 0.95 },
+      barBg   = { 0.06, 0.05, 0.13, 0.95 }, barBd   = { 0.38, 0.32, 0.58, 0.95 },
+      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 0.95 },
+      pillBg  = { 0.05, 0.04, 0.10, 0.96 }, pillBd  = { 0.49, 0.42, 0.73, 0.95 },
+      paperBg = { 0.06, 0.05, 0.13, 0.88 }, paperBd = { 0.41, 0.35, 0.60, 0.85 },
+      popBg   = { 0.07, 0.06, 0.16, 0.98 }, popBd   = { 0.72, 0.58, 1.00, 1.00 },
+      inkRule = { 0.53, 0.45, 0.78, 0.58 },
     },
   },
 }
 
+local CLASSIC_COLOR_DEFAULTS = {
+  rowBg   = { 0.19, 0.14, 0.09, 0.96 }, rowHov  = { 0.31, 0.23, 0.10, 0.98 }, rowBd   = { 0.42, 0.32, 0.18, 1.00 },
+  hotBg   = { 0.31, 0.18, 0.07, 0.96 }, hotBd   = { 0.90, 0.56, 0.14, 1.00 },
+  emptyBg = { 0.14, 0.10, 0.06, 0.55 }, emptyBd = { 0.30, 0.22, 0.12, 0.65 },
+  slotBg  = { 0.09, 0.07, 0.04, 0.96 }, slotBd  = { 0.52, 0.41, 0.24, 1.00 },
+  barBg   = { 0.07, 0.05, 0.04, 0.94 }, barBd   = { 0.36, 0.28, 0.18, 0.95 },
+  insetBg = { 0.11, 0.08, 0.05, 0.95 }, insetBd = { 0.42, 0.32, 0.18, 1.00 },
+  pillBg  = { 0.09, 0.07, 0.05, 0.98 }, pillBd  = { 0.55, 0.43, 0.24, 1.00 },
+  paperBg = { 0.95, 0.89, 0.74, 0.55 }, paperBd = { 0.32, 0.21, 0.09, 0.72 },
+  popBg   = { 0.09, 0.07, 0.05, 0.98 }, popBd   = { 0.86, 0.68, 0.28, 1.00 },
+  inkRule = { 0.24, 0.15, 0.05, 0.60 },
+}
+
+local ALPHA_FLOORS = {
+  rowBg   = 0.14,
+  rowHov  = 0.28,
+  hotBg   = 0.24,
+  emptyBg = 0.08,
+  slotBg  = 0.14,
+  barBg   = 0.16,
+  insetBg = 0.18,
+  pillBg  = 0.45,
+  paperBg = 0.35,
+}
+
+local NINESLICE_BORDER_KEYS = {
+  "TopLeftCorner", "TopRightCorner", "BottomLeftCorner", "BottomRightCorner",
+  "TopEdge", "BottomEdge", "LeftEdge", "RightEdge",
+}
+
+local LEGACY_BORDER_KEYS = {
+  "TopLeftCorner", "TopRightCorner", "TopBorder",
+  "BotLeftCorner", "BotRightCorner", "BottomBorder",
+  "LeftBorder", "RightBorder",
+  "BtnCornerLeft", "BtnCornerRight", "ButtonBottomBorder",
+}
+
 local COLOR_SNAPSHOTS = {}
+Compat._themePanes = Compat._themePanes or {}
+Compat._themeWindows = Compat._themeWindows or {}
+Compat._themeBackdrops = Compat._themeBackdrops or {}
+Compat._themeRules = Compat._themeRules or {}
+Compat._themeCallbacks = Compat._themeCallbacks or {}
+Compat._themeCallbackSet = Compat._themeCallbackSet or {}
+
+local function setSolidColor(tex, r, g, b, a)
+  if type(tex) ~= "table" then return end
+  if type(tex.SetColorTexture) == "function" then
+    tex:SetColorTexture(r, g, b, a)
+  elseif type(tex.SetTexture) == "function" then
+    tex:SetTexture("Interface\\Buttons\\WHITE8X8")
+    if type(tex.SetVertexColor) == "function" then
+      tex:SetVertexColor(r, g, b, a)
+    end
+  end
+end
+
+local function disablePixelSnap(tex)
+  if type(tex) ~= "table" then return end
+  if type(tex.SetSnapToPixelGrid) == "function" then pcall(tex.SetSnapToPixelGrid, tex, false) end
+  if type(tex.SetTexelSnappingBias) == "function" then pcall(tex.SetTexelSnappingBias, tex, 0) end
+end
+
+local function isTextureObject(obj)
+  return type(obj) == "table" and type(obj.IsObjectType) == "function" and obj:IsObjectType("Texture")
+end
+
+local function isOppositeCornerAnchored(tex)
+  if type(tex) ~= "table" or type(tex.GetNumPoints) ~= "function" or type(tex.GetPoint) ~= "function" then
+    return false
+  end
+  local hasTL, hasBR = false, false
+  for i = 1, tex:GetNumPoints() or 0 do
+    local p = tex:GetPoint(i)
+    if p == "TOPLEFT" then hasTL = true
+    elseif p == "BOTTOMRIGHT" then hasBR = true end
+  end
+  return hasTL and hasBR
+end
+
+local function ensureColorSnapshot(tbl)
+  local orig = COLOR_SNAPSHOTS[tbl]
+  if orig then return orig end
+  orig = {}
+  for k, def in pairs(CLASSIC_COLOR_DEFAULTS) do
+    local cur = tbl[k]
+    if type(cur) == "table" then
+      orig[k] = { cur[1] or def[1], cur[2] or def[2], cur[3] or def[3], cur[4] ~= nil and cur[4] or def[4] }
+    else
+      local copy = { def[1], def[2], def[3], def[4] }
+      tbl[k] = copy
+      orig[k] = { def[1], def[2], def[3], def[4] }
+    end
+  end
+  for k, v in pairs(tbl) do
+    if not orig[k] and type(v) == "table" then
+      orig[k] = { v[1], v[2], v[3], v[4] }
+    end
+  end
+  COLOR_SNAPSHOTS[tbl] = orig
+  return orig
+end
 
 function Compat.GetTheme()
   local t = ns.db and ns.db.theme
@@ -1712,129 +1962,434 @@ function Compat.GetTheme()
   return "classic"
 end
 
--- Hide/show only the CENTER fill texture of a NineSlice frame (identified by
--- name or by its large geometry; unnamed regions are common). Returns true
--- when a center texture was found. Borders/corners stay visible.
-local function collectSliceTextures(frame, out, depth)
-  if type(frame) ~= "table" or depth > 2 then return end
-  if type(frame.GetRegions) == "function" then
-    for _, r in ipairs({ frame:GetRegions() }) do
-      if type(r) == "table" and type(r.IsObjectType) == "function" and r:IsObjectType("Texture") then
-        out[#out + 1] = r
-      end
+function Compat.IsDarkTheme(theme)
+  return (theme or Compat.GetTheme()) ~= "classic"
+end
+
+function Compat.GetPanelAlpha()
+  local raw = ns.db and ns.db.panelAlpha
+  if raw == nil then return 0.94 end
+  return math.max(0.15, math.min(1.0, (tonumber(raw) or 94) / 100))
+end
+
+local function computeThemeColor(key, theme, ua)
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local base = (theme == "classic") and CLASSIC_COLOR_DEFAULTS[key] or (pal.colors[key] or CLASSIC_COLOR_DEFAULTS[key])
+  if type(base) ~= "table" then return nil end
+  local a = base[4] ~= nil and base[4] or 1.0
+  local floor = ALPHA_FLOORS[key]
+  if floor ~= nil then
+    a = math.max(floor, a * ua)
+  end
+  return { base[1], base[2], base[3], a }
+end
+
+function Compat.GetThemeColor(key, theme)
+  local activeTheme = Compat.GetTheme()
+  if not theme or theme == activeTheme then
+    local pCol = ns.Panel and type(ns.Panel.COLOR) == "table" and ns.Panel.COLOR[key] or nil
+    if type(pCol) == "table" then return pCol end
+    local sCol = ns.Settings and type(ns.Settings.COLOR) == "table" and ns.Settings.COLOR[key] or nil
+    if type(sCol) == "table" then return sCol end
+  end
+  return computeThemeColor(key, theme or activeTheme, Compat.GetPanelAlpha())
+end
+
+local function applyBackdropEntry(frame, entry)
+  if type(frame) ~= "table" or type(entry) ~= "table" then return end
+  local opts = entry.opts
+  local onlyBg = opts and opts.onlyBg
+  local onlyBd = opts and opts.onlyBd
+  if not onlyBd and type(frame.SetBackdropColor) == "function" then
+    local c = (opts and opts.bgField and type(frame[opts.bgField]) == "table" and frame[opts.bgField])
+      or (entry.bg and Compat.GetThemeColor(entry.bg))
+    if type(c) == "table" then
+      local a = (c[4] ~= nil and c[4] or 1.0) * ((opts and opts.bgAlphaMult) or 1.0)
+      frame:SetBackdropColor(c[1], c[2], c[3], a)
     end
   end
-  if type(frame.GetChildren) == "function" then
-    for _, c in ipairs({ frame:GetChildren() }) do
-      collectSliceTextures(c, out, depth + 1)
+  if not onlyBg and type(frame.SetBackdropBorderColor) == "function" then
+    local c = (opts and opts.bdField and type(frame[opts.bdField]) == "table" and frame[opts.bdField])
+      or (entry.bd and Compat.GetThemeColor(entry.bd))
+    if type(c) == "table" then
+      local a = (c[4] ~= nil and c[4] or 1.0) * ((opts and opts.bdAlphaMult) or 1.0)
+      frame:SetBackdropBorderColor(c[1], c[2], c[3], a)
     end
   end
 end
 
-local function hideNineSliceCenter(nsFrame, hide)
-  if type(nsFrame) ~= "table" then return false end
-  local textures = {}
-  collectSliceTextures(nsFrame, textures, 0)
-  local found = false
-  for _, tex in ipairs(textures) do
-    local n = type(tex.GetName) == "function" and tex:GetName() or nil
-    local isCenter = (type(n) == "string" and n:find("Center", 1, true)) or false
-    if not isCenter and type(tex.GetNumPoints) == "function" and type(tex.GetPoint) == "function" then
-      -- The center fill is the only slice anchored to opposite corners.
-      local hasTL, hasBR = false, false
-      for i = 1, tex:GetNumPoints() or 0 do
-        local p = tex:GetPoint(i)
-        if p == "TOPLEFT" then hasTL = true elseif p == "BOTTOMRIGHT" then hasBR = true end
-      end
-      isCenter = hasTL and hasBR
-    end
-    if not isCenter and type(tex.GetWidth) == "function" and type(tex.GetHeight) == "function" then
-      local w = tex:GetWidth() or 0
-      local h = tex:GetHeight() or 0
-      if w > 80 and h > 80 then isCenter = true end
-    end
-    if isCenter then
-      found = true
-      if hide then tex:Hide() else tex:Show() end
-    end
-  end
-  return found
+function Compat.RegisterThemedBackdrop(frame, bgKey, bdKey, opts)
+  if type(frame) ~= "table" then return end
+  local entry = { bg = bgKey, bd = bdKey, opts = opts }
+  Compat._themeBackdrops[frame] = entry
+  applyBackdropEntry(frame, entry)
 end
 
+function Compat.RegisterThemedRule(tex, alphaMult)
+  if type(tex) ~= "table" then return end
+  local mult = tonumber(alphaMult) or 1.0
+  Compat._themeRules[tex] = mult
+  local c = Compat.GetThemeColor("inkRule")
+  if type(c) == "table" then
+    setSolidColor(tex, c[1], c[2], c[3], (c[4] or 0.5) * mult)
+  end
+end
 
--- Recursively locate the NineSlice frame belonging to a window/pane (it may
--- be exposed as .NineSlice or only exist as an unnamed/named child frame).
-local function findNineSliceFrame(root)
-  if type(root) ~= "table" then return nil end
-  if type(root.NineSlice) == "table" then return root.NineSlice end
-  local visited, queue = {}, {}
-  local function add(f)
-    if type(f) == "table" and not visited[f] then visited[f] = true; queue[#queue + 1] = f end
+function Compat.RegisterThemedCallback(fn)
+  if type(fn) ~= "function" then return end
+  if not Compat._themeCallbackSet[fn] then
+    Compat._themeCallbackSet[fn] = true
+    Compat._themeCallbacks[#Compat._themeCallbacks + 1] = fn
   end
-  add(root)
-  local i = 1
-  while i <= #queue and i <= 120 do
-    local f = queue[i]; i = i + 1
-    if f ~= root and type(f.GetName) == "function" then
-      local n = f:GetName()
-      if type(n) == "string" and n:find("NineSlice", 1, true) then return f end
-    end
-    if type(f.GetChildren) == "function" then
-      for _, c in ipairs({ f:GetChildren() }) do add(c) end
-    end
-  end
-  return nil
+  pcall(fn, Compat.GetTheme(), Compat.GetPanelAlpha())
+end
+
+function Compat.RegisterThemedWindow(frame)
+  if type(frame) ~= "table" then return end
+  Compat._themeWindows[frame] = true
+  Compat.ApplyWindowTheme(frame)
+end
+
+local function ensurePaneBorder(pane)
+  local bd = pane.themeBorder
+  if type(bd) == "table" then return bd end
+  local top = pane:CreateTexture(nil, "BORDER", nil, 1)
+  top:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, 0)
+  top:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, 0)
+  top:SetHeight(1)
+  disablePixelSnap(top)
+
+  local bot = pane:CreateTexture(nil, "BORDER", nil, 1)
+  bot:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 0)
+  bot:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+  bot:SetHeight(1)
+  disablePixelSnap(bot)
+
+  local left = pane:CreateTexture(nil, "BORDER", nil, 1)
+  left:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -1)
+  left:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 1)
+  left:SetWidth(1)
+  disablePixelSnap(left)
+
+  local right = pane:CreateTexture(nil, "BORDER", nil, 1)
+  right:SetPoint("TOPRIGHT", pane, "TOPRIGHT", 0, -1)
+  right:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 1)
+  right:SetWidth(1)
+  disablePixelSnap(right)
+
+  bd = { top, bot, left, right }
+  pane.themeBorder = bd
+  return bd
 end
 
 function Compat.ApplyPaneTheme(pane, theme)
   if type(pane) ~= "table" or type(pane.parchment) ~= "table" then return end
   theme = theme or Compat.GetTheme()
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
-  local userAlpha = 0.94
-  if ns.db and ns.db.panelAlpha then
-    userAlpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  end
+  local ua = Compat.GetPanelAlpha()
   local vigs = { pane.vigTop, pane.vigBot, pane.vigLeft, pane.vigRight }
+  local nsFrame = type(pane.NineSlice) == "table" and pane.NineSlice or nil
+
+  -- Always keep InsetFrameTemplate's dark rock fill hidden.
+  if type(pane.Bg) == "table" and type(pane.Bg.Hide) == "function" then pane.Bg:Hide() end
+  if nsFrame and type(nsFrame.Center) == "table" and type(nsFrame.Center.Hide) == "function" then
+    nsFrame.Center:Hide()
+  end
+
   if theme == "classic" then
     if type(pane.themeBg) == "table" and type(pane.themeBg.Hide) == "function" then pane.themeBg:Hide() end
-    pane.parchment:Show()
-    pane.parchment:SetAlpha(userAlpha)
-    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
-    if type(pane.grain) == "table" and type(pane.grain.Show) == "function" then pane.grain:Show() end
-    for _, v in ipairs(vigs) do
-      if type(v) == "table" and type(v.Show) == "function" then v:Show() end
+    if type(pane.themeBorder) == "table" then
+      for _, edge in ipairs(pane.themeBorder) do
+        if type(edge.Hide) == "function" then edge:Hide() end
+      end
     end
-    local nsFrame = findNineSliceFrame(pane)
-    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
+    if nsFrame and type(nsFrame.Show) == "function" then
       nsFrame:Show()
-      hideNineSliceCenter(nsFrame, false)
+      if type(nsFrame.Center) == "table" and type(nsFrame.Center.Hide) == "function" then
+        nsFrame.Center:Hide()
+      end
+    end
+    if type(pane._tplRegions) == "table" then
+      for _, entry in ipairs(pane._tplRegions) do
+        if entry.origShown and type(entry.tex.Show) == "function" then
+          entry.tex:Show()
+        elseif type(entry.tex.Hide) == "function" then
+          entry.tex:Hide()
+        end
+      end
+    end
+    if pane._hasFallbackBackdrop and type(pane.SetBackdropBorderColor) == "function" then
+      pane:SetBackdropBorderColor(0.55, 0.44, 0.28, 1.0)
+    end
+    pane.parchment:Show()
+    if type(pane.parchment.SetAlpha) == "function" then pane.parchment:SetAlpha(ua) end
+    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
+    if type(pane.grain) == "table" then
+      if type(pane.grain.Show) == "function" then pane.grain:Show() end
+      if type(pane.grain.SetVertexColor) == "function" then
+        pane.grain:SetVertexColor(1.00, 0.94, 0.80, 0.14 * ua)
+      end
+    end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" then
+        if type(v.Show) == "function" then v:Show() end
+        if type(v.SetAlpha) == "function" then v:SetAlpha(ua) end
+      end
     end
   else
     pane.parchment:Hide()
-    local bg = pane.themeBg
-    if type(bg) ~= "table" then
-      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
-      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 3, -3)
-      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -3, 3)
-      bg:SetTexture("Interface\\Buttons\\WHITE8X8")
-      pane.themeBg = bg
-    end
-    local a = (pal.paneAlpha or 0.97) * userAlpha
-    bg:SetVertexColor(pal.pane[1], pal.pane[2], pal.pane[3], a)
-    bg:Show()
     if type(pane.grain) == "table" and type(pane.grain.Hide) == "function" then pane.grain:Hide() end
     for _, v in ipairs(vigs) do
       if type(v) == "table" and type(v.Hide) == "function" then v:Hide() end
     end
-    -- The InsetFrameTemplate's own NineSlice center fill is opaque: hide it
-    -- in every non-classic theme so the themed fill shows cleanly (whole
-    -- NineSlice as a last-resort fallback for Transparent when the center
-    -- texture still cannot be identified).
-    local nsFrame = findNineSliceFrame(pane)
-    if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
-      nsFrame:Show()
-      if not hideNineSliceCenter(nsFrame, true) and theme == "transparent" then
-        nsFrame:Hide()
+    if nsFrame and type(nsFrame.Hide) == "function" then nsFrame:Hide() end
+    if type(pane._tplRegions) == "table" then
+      for _, entry in ipairs(pane._tplRegions) do
+        if type(entry.tex.Hide) == "function" then entry.tex:Hide() end
+      end
+    end
+    if pane._hasFallbackBackdrop and type(pane.SetBackdropBorderColor) == "function" then
+      pane:SetBackdropBorderColor(0, 0, 0, 0)
+    end
+
+    local bg = pane.themeBg
+    if type(bg) ~= "table" then
+      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
+      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 1, -1)
+      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -1, 1)
+      pane.themeBg = bg
+    end
+    setSolidColor(bg, pal.pane[1], pal.pane[2], pal.pane[3], (pal.paneAlpha or 0.96) * ua)
+    bg:Show()
+
+    local bd = ensurePaneBorder(pane)
+    local bc = pal.paneBd or { 0.35, 0.42, 0.52, 0.9 }
+    for _, edge in ipairs(bd) do
+      setSolidColor(edge, bc[1], bc[2], bc[3], bc[4])
+      edge:Show()
+    end
+  end
+end
+
+-- Snapshot ONLY the direct template chrome of a top-level ButtonFrameTemplate
+-- window (never BFS into child frames, and never hide frame.NineSlice itself,
+-- because ButtonFrameTemplate.NineSlice carries the 8 outer border/corner
+-- slices without a Center texture on modern/Forever clients).
+local function snapshotWindowChrome(frame)
+  local chrome = frame._themeChrome
+  if type(chrome) == "table" then return chrome end
+
+  local fname = type(frame.GetName) == "function" and frame:GetName() or nil
+  local function named(key)
+    local v = frame[key]
+    if type(v) == "table" then return v end
+    if type(fname) == "string" and fname ~= "" and type(_G[fname .. key]) == "table" then
+      return _G[fname .. key]
+    end
+    return nil
+  end
+
+  local seenBg, seenBorder = {}, {}
+  local borders, centers = {}, {}
+
+  local function isShown(obj)
+    if type(obj) ~= "table" then return false end
+    if type(obj.IsShown) ~= "function" then return true end
+    return not not obj:IsShown()
+  end
+
+  local bg = named("Bg") or named("Background")
+  local topTile = named("TopTileStreaks")
+  local titleBg = named("TitleBg")
+  if bg then seenBg[bg] = true end
+  if topTile then seenBg[topTile] = true end
+  if titleBg then seenBg[titleBg] = true end
+
+  local nsFrame = type(frame.NineSlice) == "table" and frame.NineSlice or nil
+  if nsFrame then
+    for _, key in ipairs(NINESLICE_BORDER_KEYS) do
+      local t = nsFrame[key]
+      if type(t) == "table" and not seenBorder[t] then
+        seenBorder[t] = true
+        borders[#borders + 1] = t
+      end
+    end
+    if type(nsFrame.Center) == "table" and not seenBg[nsFrame.Center] then
+      seenBg[nsFrame.Center] = true
+      centers[#centers + 1] = { tex = nsFrame.Center, origShown = isShown(nsFrame.Center) }
+    end
+    if type(nsFrame.Bg) == "table" and not seenBg[nsFrame.Bg] then
+      seenBg[nsFrame.Bg] = true
+      centers[#centers + 1] = { tex = nsFrame.Bg, origShown = isShown(nsFrame.Bg) }
+    end
+    if type(nsFrame.GetRegions) == "function" then
+      for _, r in ipairs({ nsFrame:GetRegions() }) do
+        if isTextureObject(r) and not seenBorder[r] and not seenBg[r] then
+          local rn = type(r.GetName) == "function" and r:GetName() or ""
+          local layer = type(r.GetDrawLayer) == "function" and select(1, r:GetDrawLayer()) or nil
+          if type(rn) == "string" and rn:find("Center", 1, true) then
+            seenBg[r] = true
+            centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+          elseif layer == "BACKGROUND" and isOppositeCornerAnchored(r) then
+            seenBg[r] = true
+            centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+          elseif layer ~= "BACKGROUND" then
+            seenBorder[r] = true
+            borders[#borders + 1] = r
+          end
+        end
+      end
+    end
+  end
+
+  for _, key in ipairs(LEGACY_BORDER_KEYS) do
+    local t = named(key)
+    if type(t) == "table" and not seenBorder[t] and not seenBg[t] then
+      seenBorder[t] = true
+      borders[#borders + 1] = t
+    end
+  end
+
+  if type(frame.GetRegions) == "function" then
+    for _, r in ipairs({ frame:GetRegions() }) do
+      if isTextureObject(r) and not seenBg[r] and not seenBorder[r]
+          and r ~= frame.themeWindowBg and r ~= frame.themeTitleBg then
+        local layer = type(r.GetDrawLayer) == "function" and select(1, r:GetDrawLayer()) or nil
+        if layer == "BACKGROUND" then
+          local rn = type(r.GetName) == "function" and r:GetName() or ""
+          local skip = type(rn) == "string" and (
+            rn:find("Portrait", 1, true) or rn:find("Close", 1, true)
+            or rn:find("Border", 1, true) or rn:find("Corner", 1, true)
+            or rn:find("Edge", 1, true) or rn:find("Icon", 1, true)
+            or rn:find("Highlight", 1, true) or rn:find("Shadow", 1, true)
+            or rn:find("Glow", 1, true)
+          )
+          if not skip then
+            local bgMatch = type(rn) == "string" and (
+              rn:find("Bg", 1, true) or rn:find("Background", 1, true)
+              or rn:find("Center", 1, true) or rn:find("Tile", 1, true)
+              or rn:find("Streak", 1, true)
+            )
+            if bgMatch or isOppositeCornerAnchored(r) then
+              seenBg[r] = true
+              centers[#centers + 1] = { tex = r, origShown = isShown(r) }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  chrome = {
+    bg = bg,
+    bgShown = isShown(bg),
+    topTile = topTile,
+    topTileShown = isShown(topTile),
+    titleBg = titleBg,
+    titleBgShown = isShown(titleBg),
+    nsFrame = nsFrame,
+    centers = centers,
+    borders = borders,
+    hasTemplateChrome = (bg ~= nil) or (topTile ~= nil) or (titleBg ~= nil) or (nsFrame ~= nil) or (#borders > 0),
+  }
+  frame._themeChrome = chrome
+  return chrome
+end
+
+function Compat.ApplyWindowTheme(frame, theme)
+  if type(frame) ~= "table" then return end
+  theme = theme or Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local ua = Compat.GetPanelAlpha()
+  local chrome = snapshotWindowChrome(frame)
+
+  if not chrome.hasTemplateChrome and type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
+    local ok, bd = pcall(frame.GetBackdrop, frame)
+    if ok and type(bd) == "table" then
+      local w = pal.window or { 0.11, 0.09, 0.06, 0.96 }
+      frame:SetBackdropColor(w[1], w[2], w[3], w[4] * ua)
+      if type(frame.SetBackdropBorderColor) == "function" then
+        if pal.frameTint then
+          frame:SetBackdropBorderColor(pal.frameTint[1], pal.frameTint[2], pal.frameTint[3], pal.frameTint[4])
+        else
+          frame:SetBackdropBorderColor(0.60, 0.48, 0.28, 1.0)
+        end
+      end
+      return
+    end
+  end
+
+  if chrome.nsFrame and type(chrome.nsFrame.Show) == "function" then
+    chrome.nsFrame:Show()
+  end
+
+  if theme == "classic" then
+    if type(frame.themeWindowBg) == "table" and type(frame.themeWindowBg.Hide) == "function" then
+      frame.themeWindowBg:Hide()
+    end
+    if type(frame.themeTitleBg) == "table" and type(frame.themeTitleBg.Hide) == "function" then
+      frame.themeTitleBg:Hide()
+    end
+    if chrome.bg and chrome.bgShown then
+      chrome.bg:Show()
+      if type(chrome.bg.SetAlpha) == "function" then chrome.bg:SetAlpha(ua) end
+    end
+    if chrome.topTile and chrome.topTileShown then
+      chrome.topTile:Show()
+      if type(chrome.topTile.SetAlpha) == "function" then chrome.topTile:SetAlpha(ua) end
+    end
+    if chrome.titleBg and chrome.titleBgShown then
+      chrome.titleBg:Show()
+      if type(chrome.titleBg.SetAlpha) == "function" then chrome.titleBg:SetAlpha(math.max(0.55, ua)) end
+    end
+    for _, entry in ipairs(chrome.centers) do
+      if entry.origShown and type(entry.tex.Show) == "function" then
+        entry.tex:Show()
+        if type(entry.tex.SetAlpha) == "function" then entry.tex:SetAlpha(ua) end
+      elseif type(entry.tex.Hide) == "function" then
+        entry.tex:Hide()
+      end
+    end
+    for _, btex in ipairs(chrome.borders) do
+      if type(btex.SetDesaturated) == "function" then pcall(btex.SetDesaturated, btex, false) end
+      if type(btex.SetVertexColor) == "function" then btex:SetVertexColor(1, 1, 1, 1) end
+    end
+  else
+    if chrome.bg and type(chrome.bg.Hide) == "function" then chrome.bg:Hide() end
+    if chrome.topTile and type(chrome.topTile.Hide) == "function" then chrome.topTile:Hide() end
+    if chrome.titleBg and type(chrome.titleBg.Hide) == "function" then chrome.titleBg:Hide() end
+    for _, entry in ipairs(chrome.centers) do
+      if type(entry.tex.Hide) == "function" then entry.tex:Hide() end
+    end
+
+    local wbg = frame.themeWindowBg
+    if type(wbg) ~= "table" then
+      wbg = frame:CreateTexture(nil, "BACKGROUND", nil, -7)
+      wbg:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -21)
+      wbg:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", -2, 2)
+      frame.themeWindowBg = wbg
+    end
+    local wc = pal.window or { 0.08, 0.09, 0.13, 0.96 }
+    setSolidColor(wbg, wc[1], wc[2], wc[3], wc[4] * ua)
+    wbg:Show()
+
+    local tbg = frame.themeTitleBg
+    if type(tbg) ~= "table" then
+      tbg = frame:CreateTexture(nil, "BACKGROUND", nil, -6)
+      tbg:SetPoint("TOPLEFT", frame, "TOPLEFT", 2, -2)
+      tbg:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -2, -2)
+      tbg:SetHeight(20)
+      frame.themeTitleBg = tbg
+    end
+    local tc = pal.titleBg or { 0.06, 0.08, 0.11, 0.98 }
+    setSolidColor(tbg, tc[1], tc[2], tc[3], math.max(0.28, tc[4] * ua))
+    tbg:Show()
+
+    local tint = pal.frameTint
+    for _, btex in ipairs(chrome.borders) do
+      if type(btex.SetDesaturated) == "function" then pcall(btex.SetDesaturated, btex, true) end
+      if tint and type(btex.SetVertexColor) == "function" then
+        btex:SetVertexColor(tint[1], tint[2], tint[3], tint[4])
       end
     end
   end
@@ -1843,77 +2398,58 @@ end
 function Compat.ApplyTheme()
   local theme = Compat.GetTheme()
   local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local ua = Compat.GetPanelAlpha()
+
   local targets = {}
   if ns.Panel and type(ns.Panel.COLOR) == "table" then targets[#targets + 1] = ns.Panel.COLOR end
   if ns.Settings and type(ns.Settings.COLOR) == "table" then targets[#targets + 1] = ns.Settings.COLOR end
   for _, tbl in ipairs(targets) do
-    local orig = COLOR_SNAPSHOTS[tbl]
-    if not orig then
-      orig = {}
-      for k, v in pairs(tbl) do
-        if type(v) == "table" then orig[k] = { v[1], v[2], v[3], v[4] } end
-      end
-      COLOR_SNAPSHOTS[tbl] = orig
-    end
+    local orig = ensureColorSnapshot(tbl)
     local src = (theme == "classic") and orig or pal.colors
     for k, vals in pairs(src) do
       local cur = tbl[k]
+      if type(cur) ~= "table" and type(vals) == "table" then
+        cur = {}
+        tbl[k] = cur
+      end
       if type(cur) == "table" and type(vals) == "table" then
-        for i = 1, 4 do
-          if vals[i] ~= nil then cur[i] = vals[i] end
+        cur[1] = vals[1]
+        cur[2] = vals[2]
+        cur[3] = vals[3]
+        local a = vals[4] ~= nil and vals[4] or 1.0
+        local floor = ALPHA_FLOORS[k]
+        if floor ~= nil then
+          a = math.max(floor, a * ua)
         end
+        cur[4] = a
       end
     end
   end
+
   if ns.Fonts and ns.Fonts.ApplyInkTheme then ns.Fonts:ApplyInkTheme() end
-  if Compat._themePanes then
-    for pane in pairs(Compat._themePanes) do
-      Compat.ApplyPaneTheme(pane, theme)
+
+  for frame in pairs(Compat._themeWindows) do
+    Compat.ApplyWindowTheme(frame, theme)
+  end
+  for pane in pairs(Compat._themePanes) do
+    Compat.ApplyPaneTheme(pane, theme)
+  end
+  local ruleCol = Compat.GetThemeColor("inkRule")
+  if type(ruleCol) == "table" then
+    for tex, mult in pairs(Compat._themeRules) do
+      setSolidColor(tex, ruleCol[1], ruleCol[2], ruleCol[3], (ruleCol[4] or 0.5) * mult)
     end
+  end
+  for frame, entry in pairs(Compat._themeBackdrops) do
+    applyBackdropEntry(frame, entry)
+  end
+  for _, fn in ipairs(Compat._themeCallbacks) do
+    pcall(fn, theme, ua)
   end
 end
 
 -- Native Blizzard Inset / NineSlice parchment panel with aspect-preserving stationery texture
 -- (no torn borders or stretching) and soft inner edge shadow vignettes.
--- Makes the OUTER window frame itself translucent in the Transparent
--- theme: a ButtonFrameTemplate's NineSlice center fill (and any backdrop
--- fallback color) is opaque, so a translucent pane over it still looks
--- solid. Hiding the center in Transparent lets the world show through;
--- borders, portrait and close button stay. Restored for other themes.
-function Compat.ApplyWindowTheme(frame, theme)
-  if type(frame) ~= "table" then return end
-  theme = theme or Compat.GetTheme()
-  if type(frame.SetBackdropColor) == "function" and type(frame.GetBackdrop) == "function" then
-    local ok, bd = pcall(frame.GetBackdrop, frame)
-    if ok and type(bd) == "table" then
-      local ua = 0.94
-      if ns.db and ns.db.panelAlpha then ua = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100)) end
-      if theme == "transparent" then
-        frame:SetBackdropColor(0.05, 0.06, 0.08, 0.30 * ua)
-      elseif theme == "modern" then
-        frame:SetBackdropColor(0.08, 0.10, 0.13, 0.95 * ua)
-      elseif theme == "midnight" then
-        frame:SetBackdropColor(0.06, 0.05, 0.13, 0.98 * ua)
-      else
-        frame:SetBackdropColor(0.11, 0.09, 0.07, 0.98 * ua)
-      end
-      return
-    end
-  end
-  local nsFrame = findNineSliceFrame(frame)
-  if type(nsFrame) == "table" and type(nsFrame.Show) == "function" then
-    nsFrame:Show()
-    if theme == "transparent" then
-      if not hideNineSliceCenter(nsFrame, true) then nsFrame:Hide() end
-    else
-      hideNineSliceCenter(nsFrame, false)
-    end
-  end
-  if type(frame.Bg) == "table" and type(frame.Bg.Hide) == "function" then
-    if theme == "transparent" then frame.Bg:Hide() else frame.Bg:Show() end
-  end
-end
-
 function Compat.CreateParchmentPane(parent)
   local pane = nil
   local hasInsetChrome = false
@@ -1941,6 +2477,7 @@ function Compat.CreateParchmentPane(parent)
           insets = { left = 3, right = 3, top = 3, bottom = 3 },
         })
         pane:SetBackdropBorderColor(0.55, 0.44, 0.28, 1.0)
+        pane._hasFallbackBackdrop = true
       end
     end
   end
@@ -1949,6 +2486,19 @@ function Compat.CreateParchmentPane(parent)
   if type(pane.Bg) == "table" and type(pane.Bg.Hide) == "function" then
     pane.Bg:Hide()
   end
+
+  -- Snapshot initial direct template textures before attaching parchment/vignettes
+  -- so non-classic themes can cleanly hide legacy inset borders and Classic restores them.
+  local tplRegions = {}
+  if type(pane.GetRegions) == "function" then
+    for _, r in ipairs({ pane:GetRegions() }) do
+      if isTextureObject(r) and r ~= pane.Bg then
+        local shown = (type(r.IsShown) ~= "function") and true or (not not r:IsShown())
+        tplRegions[#tplRegions + 1] = { tex = r, origShown = shown }
+      end
+    end
+  end
+  pane._tplRegions = tplRegions
 
   local inset = 3
   local bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -1964,7 +2514,6 @@ function Compat.CreateParchmentPane(parent)
     local du, dv = r - l, b - t
     if type(bg.SetHorizTile) == "function" then bg:SetHorizTile(false) end
     if type(bg.SetVertTile) == "function" then bg:SetVertTile(false) end
-    -- Crop strictly inside QuestBG-Parchment's ragged edges for smooth, high-res parchment
     bg:SetTexCoord(l + du * 0.10, r - du * 0.12, t + dv * 0.09, b - dv * 0.09)
   else
     bg:SetTexture("Interface\\QuestFrame\\QuestBG")
@@ -1973,7 +2522,7 @@ function Compat.CreateParchmentPane(parent)
   bg:SetVertexColor(1.00, 0.96, 0.88, 1.0)
   pane.parchment = bg
 
-  -- 1:1 native-pixel tiled fine grain overlay (eliminates both blur on wide panes and pixelation)
+  -- 1:1 native-pixel tiled fine grain overlay
   local grain = pane:CreateTexture(nil, "BACKGROUND", nil, 2)
   grain:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
   grain:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -inset, inset)
@@ -1983,7 +2532,7 @@ function Compat.CreateParchmentPane(parent)
   grain:SetVertexColor(1.00, 0.94, 0.80, 0.14)
   pane.grain = grain
 
-  -- Soft inner shadow vignettes around parchment perimeter (smooth blend into Inset frame).
+  -- Soft inner shadow vignettes around parchment perimeter
   local vigTop = pane:CreateTexture(nil, "BACKGROUND", nil, 3)
   vigTop:SetPoint("TOPLEFT", pane, "TOPLEFT", inset, -inset)
   vigTop:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -inset, -inset)
@@ -2013,7 +2562,6 @@ function Compat.CreateParchmentPane(parent)
   pane.vigLeft = vigLeft
   pane.vigRight = vigRight
 
-  if not Compat._themePanes then Compat._themePanes = {} end
   Compat._themePanes[pane] = true
   Compat.ApplyPaneTheme(pane)
 

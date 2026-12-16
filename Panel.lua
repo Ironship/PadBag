@@ -37,11 +37,11 @@ local Panel = {
 ns.Panel = Panel
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIN_WIDTH = 560
-local WIN_HEIGHT = 474
+local WIN_WIDTH = 620
+local WIN_HEIGHT = 512
 local DUAL_WIN_WIDTH = 680
-local DUAL_WIN_HEIGHT = 474
-local RIGHT_PANE_W = 276
+local DUAL_WIN_HEIGHT = 512
+local RIGHT_PANE_W = 286
 local ALTS_RIGHT_W = 216
 local SEARCH_RIGHT_W = 248
 local MAX_BAG_SLOTS = 200
@@ -69,6 +69,12 @@ local COLOR = {
   barBd   = { 0.36, 0.28, 0.18, 0.95 },
   insetBg = { 0.11, 0.08, 0.05, 0.95 },
   insetBd = { 0.42, 0.32, 0.18, 1.00 },
+  pillBg  = { 0.09, 0.07, 0.05, 0.98 },
+  pillBd  = { 0.55, 0.43, 0.24, 1.00 },
+  paperBg = { 0.95, 0.89, 0.74, 0.55 },
+  paperBd = { 0.32, 0.21, 0.09, 0.72 },
+  popBg   = { 0.09, 0.07, 0.05, 0.98 },
+  popBd   = { 0.86, 0.68, 0.28, 1.00 },
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
@@ -195,6 +201,7 @@ local function makeSection(parent, text)
   row.label:SetText(text)
   row.rule = row:CreateTexture(nil, "ARTWORK")
   row.rule:SetColorTexture(unpack(COLOR.inkRule))
+  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(row.rule) end
   row.rule:SetHeight(1)
   row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
   row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
@@ -207,8 +214,11 @@ local function makeSearchBox(parent, placeholder, onChanged)
   box:SetHeight(24)
   if type(box.SetBackdrop) == "function" then
     box:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    box:SetBackdropColor(0.09, 0.07, 0.05, 0.96)
-    box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1)
+    box:SetBackdropColor(unpack(COLOR.pillBg))
+    box:SetBackdropBorderColor(unpack(COLOR.pillBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(box, "pillBg", "pillBd")
+    end
   end
 
   local clearBtn = ns.Compat.CreateClearButton(box, 16)
@@ -256,7 +266,7 @@ local function makeSearchBox(parent, placeholder, onChanged)
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   edit:SetScript("OnEditFocusLost", function()
-    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(0.42, 0.32, 0.18, 1) end
+    if type(box.SetBackdropBorderColor) == "function" then box:SetBackdropBorderColor(unpack(COLOR.pillBd)) end
     if ns.Gamepad and ns.Gamepad.SyncBridge then ns.Gamepad:SyncBridge() end
   end)
   edit:SetScript("OnTextChanged", function(self)
@@ -285,6 +295,9 @@ local function makeSlotFrame(parent, size)
     slot:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
     slot:SetBackdropColor(unpack(COLOR.slotBg))
     slot:SetBackdropBorderColor(unpack(COLOR.slotBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(slot, "slotBg", "slotBd", { onlyBg = true })
+    end
   end
   slot.icon = slot:CreateTexture(nil, "ARTWORK")
   slot.icon:SetPoint("TOPLEFT", 2, -2)
@@ -355,6 +368,9 @@ local function makeSolidRow(parent, height, slotSize, iconPath, shortcutKey, onC
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     btn:SetBackdropColor(unpack(COLOR.rowBg))
     btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pbBaseBg", bdField = "pbBaseBd" })
+    end
   end
 
   local slot = makeSlotFrame(btn, slotSize)
@@ -432,6 +448,9 @@ local function makeQuietToolBtn(parent, width, height, onClick)
     btn:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     btn:SetBackdropColor(unpack(COLOR.rowBg))
     btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(btn, "rowBg", "rowBd", { bgField = "pbBaseBg", bdField = "pbBaseBd" })
+    end
   end
   btn.label = setShadow(ns.Fonts:String(btn, "OVERLAY", "HighlightSmall"))
   btn.label:SetPoint("LEFT", 4, 0)
@@ -525,7 +544,7 @@ local function makeSideTab(parent, iconPath, tipKey, onClick)
       Panel:UpdateTrayText()
     end
     if not selfBtn.pbIsActive and type(selfBtn.SetBackdropBorderColor) == "function" then
-      selfBtn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+      selfBtn:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     if GameTooltip then GameTooltip:Hide() end
   end)
@@ -999,6 +1018,7 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  self:RefreshHoveredCursor()
   if ns.Gamepad and ns.Gamepad.SyncSelection then
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
@@ -1061,16 +1081,15 @@ function Panel:UpdateInspector(rec)
     return
   end
 
-  -- Primary-action affordance: at a merchant the inspector swaps to the coin
-  -- icon (right-click sells), at a bank/mailbox to deposit/attach, and items
-  -- like food, poisons or gear show their use/apply/equip verb in the meta line.
+  -- Primary-action affordance: keep the real item icon in the inspector and
+  -- append the action icon + verb in the meta line (gold border for sell).
   local action = nil
   if ns.Compat and ns.Compat.GetPrimaryBagAction then
     local okA, resA = pcall(ns.Compat.GetPrimaryBagAction, rec)
     if okA then action = resA end
   end
   self._inspectorAction = action
-  ins.slot.icon:SetTexture((action and action.swap and action.icon) or rec.icon)
+  ins.slot.icon:SetTexture(rec.icon)
   ins.slot.icon:SetAlpha(1)
   ins.slot.icon:Show()
   ins.slot.count:SetText(rec.count > 1 and tostring(rec.count) or "")
@@ -1104,7 +1123,8 @@ function Panel:UpdateInspector(rec)
     metaParts[#metaParts + 1] = "|cff5ceb6b" .. ns.L("bindBoE") .. "|r"
   end
   if action and action.labelKey then
-    metaParts[#metaParts + 1] = "|cffffd200" .. ns.L(action.labelKey) .. "|r"
+    local actIco = action.icon and (ns.Compat.IconMarkup(action.icon, 12) .. " ") or ""
+    metaParts[#metaParts + 1] = actIco .. "|cffffd200" .. ns.L(action.labelKey) .. "|r"
   end
   ins.meta:SetText(table.concat(metaParts, " · "))
 
@@ -1120,18 +1140,146 @@ function Panel:UpdateInspector(rec)
   return action
 end
 
--- Mouse-cursor affordance for the primary bag action (MKB mode): hovering a
--- sellable item at a merchant switches the OS cursor to BUY_CURSOR, poison/
--- lure items to ATTACK_CURSOR, mail to MAIL_CURSOR, and food/equip to their
--- item icons (centered crosshair textures). nil resets to the default cursor.
--- In gamepad mode there is no cursor to change, so the slot badge is used.
-function Panel:SetActionCursor(action)
-  local cursor = (type(action) == "table" and action.cursor) or nil
-  if self._actionCursor == cursor then return end
-  self._actionCursor = cursor
-  if type(SetCursor) == "function" then
-    pcall(SetCursor, cursor)
+local function isCursorBusy()
+  return (type(CursorHasItem) == "function" and CursorHasItem())
+    or (type(CursorHasSpell) == "function" and CursorHasSpell())
+    or (type(CursorHasMoney) == "function" and CursorHasMoney())
+    or (type(CursorHasMacro) == "function" and CursorHasMacro())
+end
+
+local function resetNativeCursor()
+  if type(ResetCursor) == "function" then
+    pcall(ResetCursor)
+  elseif type(SetCursor) == "function" then
+    pcall(SetCursor, nil)
   end
+end
+
+local function positionCursorBadge(badge)
+  if type(GetCursorPosition) ~= "function" then return end
+  local cx, cy = GetCursorPosition()
+  local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
+  if scale <= 0 then scale = 1 end
+  badge:ClearAllPoints()
+  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 16, (cy / scale) - 16)
+end
+
+local function ensureActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then return badge end
+  local okB, f = pcall(CreateFrame, "Frame", nil, UIParent, "BackdropTemplate")
+  if not okB or type(f) ~= "table" then f = CreateFrame("Frame", nil, UIParent) end
+  f:SetSize(22, 22)
+  f:SetFrameStrata("TOOLTIP")
+  f:SetFrameLevel(100)
+  f:EnableMouse(false)
+  if type(f.SetBackdrop) == "function" then
+    f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    f:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
+    f:SetBackdropBorderColor(0.95, 0.78, 0.24, 0.98)
+  end
+  f.icon = f:CreateTexture(nil, "ARTWORK")
+  f.icon:SetPoint("TOPLEFT", 2, -2)
+  f.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+  f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  f:Hide()
+  panel._cursorBadge = f
+  return f
+end
+
+local function hideActionCursorBadge(panel)
+  local badge = panel._cursorBadge
+  if type(badge) == "table" then
+    badge:SetScript("OnUpdate", nil)
+    badge:Hide()
+  end
+end
+
+-- Mouse-cursor affordance for the primary bag action (MKB mode): uses native
+-- WoW cursor tokens when Blizzard provides one (BUY_CURSOR, MAIL_CURSOR,
+-- ATTACK_CURSOR, INTERACT_CURSOR), and a crisp 22x22 cursor-following badge
+-- for everything else (food, potion, scroll, lure, equip, read, learn, open,
+-- deposit, trade). In gamepad mode there is no cursor, so the slot badge runs.
+function Panel:SetActionCursor(action, ownerSlot)
+  if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
+  local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+  local blocked = padLike or isCursorBusy()
+    or (self.itemMenu and self.itemMenu:IsShown())
+    or (self.frame and not self.frame:IsShown())
+    or (self.activeTab ~= "bags")
+  if type(action) ~= "table" or blocked then
+    if self._actionCursor ~= nil then
+      self._actionCursor = nil
+      resetNativeCursor()
+    end
+    hideActionCursorBadge(self)
+    return
+  end
+
+  if type(action.cursorToken) == "string" and action.cursorToken ~= "" then
+    hideActionCursorBadge(self)
+    if self._actionCursor ~= action.cursorToken then
+      self._actionCursor = action.cursorToken
+      if type(SetCursor) == "function" then pcall(SetCursor, action.cursorToken) end
+    end
+    return
+  end
+
+  if self._actionCursor ~= nil then
+    self._actionCursor = nil
+    resetNativeCursor()
+  end
+
+  if type(action.icon) == "string" and action.icon ~= "" then
+    local badge = ensureActionCursorBadge(self)
+    if self._cursorBadgeIcon ~= action.icon then
+      badge.icon:SetTexture(action.icon)
+      self._cursorBadgeIcon = action.icon
+    end
+    positionCursorBadge(badge)
+    if not badge:IsShown() then
+      badge:Show()
+      badge:SetScript("OnUpdate", function(selfB)
+        local slot = Panel._hoveredSlot
+        if not Panel.frame or not Panel.frame:IsShown() or Panel.activeTab ~= "bags"
+            or (Panel.itemMenu and Panel.itemMenu:IsShown()) or isCursorBusy()
+            or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+            or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
+          Panel._hoveredSlot = nil
+          Panel:SetActionCursor(nil)
+          return
+        end
+        positionCursorBadge(selfB)
+      end)
+    end
+  else
+    hideActionCursorBadge(self)
+  end
+end
+
+function Panel:RefreshHoveredCursor()
+  local slot = self._hoveredSlot
+  if not slot or not self.frame or not self.frame:IsShown() or self.activeTab ~= "bags" then
+    self._hoveredSlot = nil
+    self:SetActionCursor(nil)
+    return
+  end
+  if not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()) then
+    self._hoveredSlot = nil
+    self:SetActionCursor(nil)
+    return
+  end
+  if ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive() or isCursorBusy()
+      or (self.itemMenu and self.itemMenu:IsShown()) then
+    self:SetActionCursor(nil)
+    return
+  end
+  local action = nil
+  if slot.pbRec and not slot.pbRec.empty and ns.Compat and ns.Compat.GetPrimaryBagAction then
+    local okA, resA = pcall(ns.Compat.GetPrimaryBagAction, slot.pbRec)
+    if okA then action = resA end
+  end
+  self:SetActionCursor(action, slot)
 end
 
 local function registerSpecialFrame(name)
@@ -1162,8 +1310,11 @@ function Panel:BuildItemMenu(host)
   pop:EnableMouse(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-    pop:SetBackdropColor(0.09, 0.07, 0.05, 0.98)
-    pop:SetBackdropBorderColor(0.86, 0.68, 0.28, 1)
+    pop:SetBackdropColor(unpack(COLOR.popBg))
+    pop:SetBackdropBorderColor(unpack(COLOR.popBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(pop, "popBg", "popBd")
+    end
   end
   pop:SetScript("OnHide", function()
     catcher:Hide()
@@ -1197,6 +1348,9 @@ function Panel:BuildItemMenu(host)
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
       b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbBaseBg", bdField = "pbBaseBd" })
+      end
     end
     b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
     b.label:SetPoint("LEFT", 8, 0)
@@ -1229,6 +1383,8 @@ end
 
 function Panel:OpenItemMenu(rec, anchorNode)
   if not rec or rec.empty or not self.itemMenu then return end
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
   local pop = self.itemMenu
   self.menuAnchorNode = anchorNode
   pop.rec = rec
@@ -1512,6 +1668,7 @@ local function buildBagsHero(heroPane, topBar)
     h.rule:SetPoint("BOTTOMLEFT", 0, 0)
     h.rule:SetPoint("BOTTOMRIGHT", 0, 0)
     h.rule:SetColorTexture(unpack(COLOR.inkRule))
+    if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(h.rule) end
     h:Hide()
     ui.groupHeaders[i] = h
   end
@@ -1564,10 +1721,11 @@ local function buildBagsHero(heroPane, topBar)
       end
     end
     if not padLike then
-      -- Mouse mode: change the actual cursor (unless dragging an item, where
-      -- the game already draws the held item on the cursor).
-      local dragging = type(CursorHasItem) == "function" and CursorHasItem()
-      Panel:SetActionCursor(dragging and nil or action)
+      Panel._hoveredSlot = selfBtn
+      Panel:SetActionCursor(isCursorBusy() and nil or action, selfBtn)
+    else
+      Panel._hoveredSlot = nil
+      Panel:SetActionCursor(nil)
     end
     if GameTooltip and selfBtn.pbHasItem and selfBtn.pbBag ~= nil and selfBtn.pbSlot ~= nil then
       GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
@@ -1580,9 +1738,8 @@ local function buildBagsHero(heroPane, topBar)
     if type(selfBtn) == "table" and type(selfBtn.pbActionBadge) == "table" then
       selfBtn.pbActionBadge:Hide()
     end
-    if not (ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()) then
-      Panel:SetActionCursor(nil)
-    end
+    if Panel._hoveredSlot == selfBtn then Panel._hoveredSlot = nil end
+    Panel:SetActionCursor(nil)
     if GameTooltip then GameTooltip:Hide() end
   end
 
@@ -1729,7 +1886,7 @@ local function buildBagsHero(heroPane, topBar)
       -- Preserve Blizzard's untainted ContainerFrameItemButton_OnClick & drag scripts so Right-Click
       -- drinks potions, uses trinkets, sells at vendors, and deposits at banks EVEN IN COMBAT!
       if type(s.HookScript) == "function" then
-        s:HookScript("OnDragStart", function() Panel:RequestRefresh() end)
+        s:HookScript("OnDragStart", function() Panel:SetActionCursor(nil); Panel:RequestRefresh() end)
         s:HookScript("OnReceiveDrag", function() Panel:RequestRefresh() end)
         s:HookScript("OnClick", function(selfBtn, mouseBtn)
           if selfBtn.pbBag == nil or selfBtn.pbSlot == nil then return end
@@ -1751,12 +1908,14 @@ local function buildBagsHero(heroPane, topBar)
       s:SetScript("OnDragStart", function(selfBtn)
         if not ns.Compat.InCombat() and selfBtn.pbBag ~= nil and selfBtn.pbSlot ~= nil and selfBtn.pbHasItem then
           ns.Compat.PickupBagItem(selfBtn.pbBag, selfBtn.pbSlot)
+          Panel:SetActionCursor(nil)
           Panel:RequestRefresh()
         end
       end)
       s:SetScript("OnReceiveDrag", function(selfBtn)
         if not ns.Compat.InCombat() and selfBtn.pbBag ~= nil and selfBtn.pbSlot ~= nil then
           ns.Compat.PickupBagItem(selfBtn.pbBag, selfBtn.pbSlot)
+          Panel:SetActionCursor(nil)
           Panel:RequestRefresh()
         end
       end)
@@ -1860,6 +2019,9 @@ local function buildBagsHero(heroPane, topBar)
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
       b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbBaseBg", bdField = "pbBaseBd" })
+      end
     end
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(22, 22)
@@ -1920,6 +2082,9 @@ local function buildBagsHero(heroPane, topBar)
     ins:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     ins:SetBackdropColor(unpack(COLOR.insetBg))
     ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(ins, "insetBg", "insetBd")
+    end
   end
   ins.slot = makeSlotFrame(ins, 34)
   ins.slot:SetPoint("LEFT", 6, 0)
@@ -2111,6 +2276,9 @@ local function buildAltsPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -2180,6 +2348,9 @@ local function buildAltsPanes(leftPane, rightPane)
       r:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       r:SetBackdropColor(unpack(COLOR.rowBg))
       r:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(r, "rowBg", "rowBd")
+      end
     end
     r.ico = r:CreateTexture(nil, "ARTWORK")
     r.ico:SetSize(22, 22)
@@ -2297,6 +2468,9 @@ local function buildSearchPanes(leftPane, rightPane)
       s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
       s:SetBackdropColor(unpack(COLOR.slotBg))
       s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+      end
     end
     s.icon = s:CreateTexture(nil, "ARTWORK")
     s.icon:SetPoint("TOPLEFT", 2, -2)
@@ -2442,10 +2616,10 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
   end
 
   local gridW = cols * slotSz + (cols - 1) * gap
-  local innerW = math.max(548, gridW + 8)
-  local innerH = math.max(350, topBarH + estH + footerH)
-  local winW = innerW + 36 -- min 584 px, constant across ALL tabs & filters!
-  local winH = innerH + 124 -- min 474 px, constant across ALL tabs & filters!
+  local innerW = math.max(584, gridW + 8)
+  local innerH = math.max(388, topBarH + estH + footerH)
+  local winW = innerW + 36 -- min 620 px, constant across ALL tabs & filters!
+  local winH = innerH + 124 -- min 512 px, constant across ALL tabs & filters!
   return winW, winH, cols, slotSz
 end
 
@@ -2587,7 +2761,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     self.stableCols = c
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
-    local needH = math.max(474, topBarH + measuredGroupH + footerH + 124)
+    local needH = math.max(512, topBarH + measuredGroupH + footerH + 124)
     if needH > self.stableWinH then
       self.stableWinH = needH
     end
@@ -2667,6 +2841,7 @@ function Panel:LayoutPanes(displayEntries, groups)
         s.pbDimmed = true
         s.pbPadFocus = false
         s:Hide()
+        if type(s.pbActionBadge) == "table" then s.pbActionBadge:Hide() end
         self:UpdateSlotOverlays(s, nil)
       end
       ui.slots = {}
@@ -2830,6 +3005,7 @@ end
 
 function Panel:Create()
   if self.frame then return self.frame end
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
 
   local okTpl, f = pcall(CreateFrame, "Frame", "PadBagPanel", UIParent, "ButtonFrameTemplate")
   local nativeChrome = okTpl and type(f) == "table"
@@ -2878,6 +3054,7 @@ function Panel:Create()
   end)
   f:Hide()
   self.frame = f
+  if ns.Compat and ns.Compat.RegisterThemedWindow then ns.Compat.RegisterThemedWindow(f) end
 
   local okGlow, glow = pcall(CreateFrame, "Frame", nil, f, "BackdropTemplate")
   if not okGlow or type(glow) ~= "table" then glow = CreateFrame("Frame", nil, f) end
@@ -2901,6 +3078,9 @@ function Panel:Create()
     topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     topBar:SetBackdropColor(unpack(COLOR.barBg))
     topBar:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(topBar, "barBg", "barBd")
+    end
   end
   self.topBar = topBar
 
@@ -2961,6 +3141,9 @@ function Panel:Create()
     tray:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     tray:SetBackdropColor(unpack(COLOR.barBg))
     tray:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(tray, "barBg", "barBd")
+    end
   end
   self.tray = tray
 
@@ -3010,7 +3193,14 @@ function Panel:Create()
   bar:SetValue(0)
   bar.bg = bar:CreateTexture(nil, "BACKGROUND")
   bar.bg:SetAllPoints()
-  bar.bg:SetColorTexture(0.05, 0.04, 0.03, 0.95)
+  bar.bg:SetColorTexture(unpack(COLOR.pillBg))
+  if ns.Compat and ns.Compat.RegisterThemedCallback then
+    ns.Compat.RegisterThemedCallback(function()
+      if type(bar.bg.SetColorTexture) == "function" then
+        bar.bg:SetColorTexture(unpack(COLOR.pillBg))
+      end
+    end)
+  end
   bar.text = setShadow(ns.Fonts:String(bar, "OVERLAY", "HighlightSmall"))
   bar.text:SetPoint("CENTER", 0, 0)
   bar:Hide()
@@ -3045,8 +3235,11 @@ function Panel:Create()
       tile = true, tileSize = 16, edgeSize = 12,
       insets = { left = 3, right = 3, top = 3, bottom = 3 },
     })
-    prompt:SetBackdropColor(0.06, 0.05, 0.04, 0.94)
-    prompt:SetBackdropBorderColor(0.45, 0.36, 0.22, 0.96)
+    prompt:SetBackdropColor(unpack(COLOR.barBg))
+    prompt:SetBackdropBorderColor(unpack(COLOR.barBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(prompt, "barBg", "barBd")
+    end
   end
   prompt.text = setShadow(ns.Fonts:String(prompt, "OVERLAY", "Highlight"))
   prompt.text:SetPoint("CENTER", 0, 0)
@@ -3105,6 +3298,13 @@ function Panel:Create()
     elseif ns.Gamepad and ns.Gamepad.SyncBridge then
       ns.Gamepad:SyncBridge()
     end
+    if Panel._hoveredSlot then
+      local hs = Panel._hoveredSlot
+      if not hs:IsVisible() or (type(hs.IsMouseOver) == "function" and not hs:IsMouseOver()) then
+        Panel._hoveredSlot = nil
+        Panel:SetActionCursor(nil)
+      end
+    end
   end)
 
   f:SetScript("OnShow", function()
@@ -3132,6 +3332,8 @@ function Panel:Create()
     ns.Gamepad:SyncFramePad()
   end)
   f:SetScript("OnHide", function()
+    Panel._hoveredSlot = nil
+    Panel:SetActionCursor(nil)
     f.pbPadActive = false
     Panel.companionFocus = false
     Panel.autoReasons = {}
@@ -3197,6 +3399,8 @@ end
 
 function Panel:SelectTab(tab)
   if tab ~= "bags" and tab ~= "alts" and tab ~= "search" and tab ~= "settings" then tab = "bags" end
+  self._hoveredSlot = nil
+  self:SetActionCursor(nil)
   self:CloseItemMenu()
   self.activeTab = tab
   if ns.Settings and ns.Settings.DisarmReset then ns.Settings:DisarmReset() end
@@ -3387,22 +3591,9 @@ function Panel:ApplySettings()
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
-  if ns.Compat and ns.Compat.ApplyWindowTheme then ns.Compat.ApplyWindowTheme(self.frame) end
-  for _, chrome in ipairs({ self.topBar, self.tray, self.itemMenu }) do
-    if type(chrome) == "table" and type(chrome.SetBackdropColor) == "function" then
-      chrome:SetBackdropColor(unpack(COLOR.barBg))
-      chrome:SetBackdropBorderColor(unpack(COLOR.barBd))
-    end
+  if self.bagsUI and self.bagsUI.inspector and not self.inspectedItem then
+    self:UpdateInspector(nil)
   end
-  local ins = self.bagsUI and self.bagsUI.inspector
-  if type(ins) == "table" and type(ins.SetBackdropColor) == "function" then
-    ins:SetBackdropColor(unpack(COLOR.insetBg))
-    ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
-  end
-  local alpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(alpha) end
-  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(alpha) end
-  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(alpha) end
   if not self.showingBlizzard then
     self:SuppressBlizzardBags(ns.db.enabled and ns.db.replaceBlizzard ~= false)
   end
@@ -3449,6 +3640,11 @@ function Panel:OnInputModeChanged()
   local isPad = ns.Compat.IsGamepadMode()
   self._lastPadMode = isPad
   if not isPad then
+    if self.bagsUI and self.bagsUI.allSlots then
+      for _, s in ipairs(self.bagsUI.allSlots) do
+        if type(s.pbActionBadge) == "table" then s.pbActionBadge:Hide() end
+      end
+    end
     if self.companionFocus then
       self.companionFocus = false
       if self.compReturnCatcher and self.compReturnCatcher:IsShown() then
@@ -3464,6 +3660,8 @@ function Panel:OnInputModeChanged()
       ns.Gamepad:SyncFramePad()
     end
   else
+    self._hoveredSlot = nil
+    self:SetActionCursor(nil)
     if GameTooltip and GameTooltip:IsShown() then GameTooltip:Hide() end
   end
   self:UpdateInputHints()
@@ -3483,6 +3681,7 @@ function Panel:UpdateInputHints()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  self:RefreshHoveredCursor()
   if self.activeTab == "bags" and self.bagsUI then
     self:LayoutPanes()
     self:UpdateInspector(self.inspectedItem)
@@ -3663,6 +3862,7 @@ function Panel:RefreshCursorUI()
   if self.activeTab == "bags" and self.bagsUI then
     self:UpdateInspector(self.inspectedItem)
   end
+  self:RefreshHoveredCursor()
   self:UpdateTrayText()
 end
 
@@ -3799,7 +3999,7 @@ function Panel:Refresh()
           end
           if rec.isQuest then
             s.pbBadge:SetText("|cffffd200!|r")
-          elseif rec.isJunk then
+          elseif ns.Engine:IsJunkSellable(rec) then
             s.pbBadge:SetText("|TInterface\\MoneyFrame\\UI-CopperIcon:11:11:0:0|t")
           else
             s.pbBadge:SetText("")
@@ -3856,6 +4056,12 @@ function Panel:Refresh()
     ui.utilGroup.pbTip = ns.L("setGroupByCategory")
 
     ui.utilSort.label:SetText(icoSort)
+    ui.utilSort.pbBaseBg = COLOR.rowBg
+    ui.utilSort.pbBaseBd = COLOR.rowBd
+    if type(ui.utilSort.SetBackdropColor) == "function" then
+      ui.utilSort:SetBackdropColor(unpack(ui.utilSort.pbBaseBg))
+      ui.utilSort:SetBackdropBorderColor(unpack(ui.utilSort.pbBaseBd))
+    end
     ui.utilSort.pbTip = ns.L("actSortBagsTip")
 
     local atVendor = (ctx == "merchant")
@@ -4193,6 +4399,7 @@ function Panel:Refresh()
   self:UpdateChrome()
   self:UpdateTrayText()
   self:UpdatePromptBar()
+  self:RefreshHoveredCursor()
   if ns.Gamepad and ns.Gamepad.SyncSelection then
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
@@ -4302,6 +4509,7 @@ end
 
 function Panel:Hide()
   self.pendingHideAfterCombat = false
+  self._hoveredSlot = nil
   if self.SetActionCursor then self:SetActionCursor(nil) end
   self:CloseItemMenu()
   if self.frame and self.frame:IsShown() then

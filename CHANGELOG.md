@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.22
+
+- **Themes & Transparent Chrome Rework**:
+  - Replaced recursive NineSlice BFS (which hid `frame.NineSlice` whenever no `Center` texture existed, erasing outer window borders in Transparent) with direct per-window chrome snapshotting that hides `Bg`, `TopTileStreaks`, `TitleBg`, and explicit center fills while preserving and tinting the 8 outer border slices.
+  - `InsetFrameTemplate` panes now snapshot and hide legacy template borders in non-classic themes and draw crisp 1px pixel-aligned borders with scaled translucent fills; Classic restores parchment, grain, and vignettes smoothly at the chosen opacity.
+  - Added dark/transparent drop-shadowed cream ink in `Fonts.lua`, registered all previously hardcoded brown bars/inputs/popups/rules/slots (`itemMenu` stays opaque `popBg`, `utilSort` repaints on refresh), and applied theme/opacity updates on startup, `ns.Set`, `ResetDefaults`, and standalone Settings creation.
+- **Real Panel Opacity Slider & Settings Spacing**:
+  - Replaced the `< 94% >` stepper for **Panel opacity** with a real draggable, clickable, scroll-wheel, and gamepad-steppable `Slider` (15–100%, step 5%) rendered cleanly above its track, and widened the **Theme** value pill (`100px`) so labels like `Transparent` never clip.
+  - Standardized window height to `512px` (`WIN_WIDTH` min `620px`, `RIGHT_PANE_W = 286px`) and adjusted row heights/pitches and control sizes so rows have crisp breathing room with zero overlap.
+- **Hover Cursor Affordance & Action Classification Fixes**:
+  - Stopped passing unsupported `Interface/Icons/*.crosshair` paths to `SetCursor`; MKB hover now uses native WoW cursor tokens (`BUY_CURSOR`, `MAIL_CURSOR`, `ATTACK_CURSOR`, `INTERACT_CURSOR`) and a crisp 22×22 cursor-following badge for food, potions/elixirs, scrolls, fishing lures, equip, read, learn, open, deposit, and trade, with guaranteed reset on leave, drag, popup open, tab switch, mode change, and window hide (`OnHide`).
+  - Replaced nonexistent `INV_Misc_Scroll_03` with `INV_Scroll_03` (`INV_Scroll_06` for recipes), stopped treating `Misc` (`classID 15`) as consumable (Hearthstones, pets, and mounts are no longer misclassified as food/potion/sword), corrected consumable subclass mapping (`1=Potion, 2=Elixir, 3=Flask, 4=Scroll, 5=Food, 6=Item Enhancement, 7=Bandage`), added German `Tränke`/`Fläschchen` subtype keywords, removed unverified weapon-apply IDs, gated mail attach cursor on the Send tab via `PadMailAPI.IsSendTabOpen()`, and detected lockboxes via `hasLoot`/`ITEM_OPENABLE`.
+  - Kept the real item icon inside the inspector (appending the action icon + verb in the meta line instead of replacing it).
+- **Sell Junk Safeguards**:
+  - Added `IsProfessionTool` (expanded verified tool IDs including `10498`, `6366`, `12225`, `19022`, `16207`, fishing pole subclass `2/20`, and Retail profession class `19`), skipped quest items, switched equippable exclusion to `Compat.IsEquippableItem`, added `25s` to the max item value cap options, and gated the slot's copper junk badge on `Engine:IsJunkSellable`.
+
 ## 0.1.21
 
 - **Corrected Profession-Tool Junk Protection**:
