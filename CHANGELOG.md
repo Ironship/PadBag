@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.19
+
+- **Transparent Theme Fix (pane fills)**:
+  - The previous fix only addressed the outer window frame. The inset parchment panes have their **own opaque NineSlice center fill** (the dark rock behind the parchment), which kept the window looking solid in the Transparent theme. Transparent now hides the NineSlice center fill of every pane and window (identified by name or by large geometry, with a whole-NineSlice fallback), restoring it for Classic/Modern/Midnight. The world now actually shows through in Transparent.
+
 ## 0.1.18
 
 - **Configurable Junk Selling**:
