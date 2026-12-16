@@ -968,6 +968,140 @@ function Compat.GetBagItemIconTint(bag, slot, rec)
   return nil
 end
 
+------------------------------------------------------------------------
+-- Primary bag-item action (what Right-Click / [X] will do right now):
+-- context overrides first (sell at a merchant, deposit at a bank, attach
+-- to mail, give to trade), then item-kind verbs (apply a poison/lure/oil
+-- to your weapon, eat/drink, equip, or plain use). Returns
+-- { kind, icon, labelKey, swap } or nil when there is no clear action.
+------------------------------------------------------------------------
+
+local PRIMARY_ACTION_ICONS = {
+  sell = "Interface\\Icons\\INV_Misc_Coin_02",
+  deposit = "Interface\\Icons\\INV_Box_01",
+  attach = "Interface\\Icons\\INV_Letter_15",
+  trade = "Interface\\Icons\\INV_Misc_Bag_08",
+  apply = "Interface\\Icons\\INV_Sword_04",
+  food = "Interface\\Icons\\INV_Misc_Food_01",
+  equip = "Interface\\Icons\\INV_Misc_Gear_01",
+  use = "Interface\\Icons\\INV_Misc_Gear_01",
+}
+
+-- Well-known weapon-applied consumables whose subclass is not always
+-- reported as Item Enhancements across clients (fishing lures + oils).
+local WEAPON_APPLY_ITEM_IDS = {
+  [5899] = true, [6529] = true, [6533] = true, [6802] = true, [8485] = true,
+  [9149] = true, [22650] = true, [8923] = true, [20748] = true, [20749] = true,
+}
+
+local WEAPON_APPLY_PATTERNS = {
+  "weapon", "fishing pole", "fishing rod", "your weapon",
+  "waffe", "angelrute", "angel",
+  "broń", "wędk",
+  "arme", "canne à pêche", "pêche",
+  "arma", "caña de pescar",
+  "оружи", "удочк",
+  "무기", "낚싯대",
+  "武器", "鱼竿", "魚竿",
+}
+
+local function isItemUsable(item)
+  if not item then return false end
+  if type(C_Item) == "table" and type(C_Item.IsUsableItem) == "function" then
+    local ok, usable = pcall(C_Item.IsUsableItem, item)
+    if ok and (usable == true or usable == 1) then return true end
+  end
+  if type(IsUsableItem) == "function" then
+    local ok, usable = pcall(IsUsableItem, item)
+    if ok and (usable == true or usable == 1) then return true end
+  end
+  return false
+end
+
+local function isItemEquippable(rec)
+  if rec and type(rec.equipLoc) == "string" and rec.equipLoc ~= "" then return true end
+  local item = rec and (rec.link or rec.itemID)
+  if not item then return false end
+  if type(C_Item) == "table" and type(C_Item.IsEquippableItem) == "function" then
+    local ok, equippable = pcall(C_Item.IsEquippableItem, item)
+    if ok and equippable == true then return true end
+  end
+  if type(IsEquippableItem) == "function" then
+    local ok, equippable = pcall(IsEquippableItem, item)
+    if ok and equippable == true then return true end
+  end
+  return false
+end
+
+local function isWeaponApplyItem(rec)
+  local id = tonumber(rec.itemID)
+  if id and WEAPON_APPLY_ITEM_IDS[id] then return true end
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID) or 0
+  -- Consumable class (0 legacy / 15 retail misc numbering guard) +
+  -- subclass 5 "Item Enhancements": poisons, oils, sharpening stones, lures.
+  if (cid == 0 or cid == 15) and scid == 5 then return true end
+  -- Fallback for other consumable subclasses: scan the tooltip Use line for
+  -- weapon/fishing-pole wording in the client's own language.
+  if (cid == 0 or cid == 15) and rec.bag ~= nil and rec.slot ~= nil
+      and scid ~= 1 and scid ~= 2 and scid ~= 4 and scid ~= 6 then
+    local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
+    for _, row in ipairs(lines) do
+      local text = Compat.LowerUTF8((row.lt or "") .. " " .. (row.rt or ""))
+      if text ~= "" then
+        for _, pat in ipairs(WEAPON_APPLY_PATTERNS) do
+          if text:find(pat, 1, true) then return true end
+        end
+      end
+    end
+  end
+  return false
+end
+
+function Compat.GetPrimaryBagAction(rec)
+  if not rec or rec.empty or rec.locked then return nil end
+
+  -- 1. Interaction-context verbs (mirror Engine:ContextTransfer).
+  local ctx = Compat.GetInteractionContext()
+  if ctx == "merchant" and (tonumber(rec.sellPrice) or 0) > 0 and not rec.hasNoValue then
+    return { kind = "sell", icon = PRIMARY_ACTION_ICONS.sell, labelKey = "menuSell", swap = true }
+  end
+  if ctx == "bank" then
+    return { kind = "deposit", icon = PRIMARY_ACTION_ICONS.deposit, labelKey = "menuDeposit", swap = true }
+  end
+  if ctx == "mail" then
+    return { kind = "attach", icon = PRIMARY_ACTION_ICONS.attach, labelKey = "menuAttach", swap = true }
+  end
+  if ctx == "trade" then
+    return { kind = "trade", icon = PRIMARY_ACTION_ICONS.trade, labelKey = "menuTrade", swap = true }
+  end
+
+  -- 2. Poisons / oils / stones / fishing lures apply to your weapon.
+  if isWeaponApplyItem(rec) then
+    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true }
+  end
+
+  -- 3. Equippable gear, weapons and bags.
+  if isItemEquippable(rec) then
+    return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true }
+  end
+
+  -- 4. Food & Drink consumables are eaten/drunk on use.
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID) or 0
+  if (cid == 0 or cid == 15) and scid == 4 then
+    return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true }
+  end
+
+  -- 5. Anything else usable (potions, bandages, hearthstones, toys, pets,
+  --    quest items with an on-use effect, ...). Keep the item's own icon in
+  --    the inspector; the slot badge + verb text carry the signal.
+  if isItemUsable(rec.link or rec.itemID) then
+    return { kind = "use", icon = PRIMARY_ACTION_ICONS.use, labelKey = "actUseItem", swap = false }
+  end
+  return nil
+end
+
 function Compat.GetAlreadyKnownTint(bag, slot, rec)
   local kind, r, g, b, mono = Compat.GetBagItemIconTint(bag, slot, rec)
   if kind == "known" then return r, g, b, mono end
@@ -1363,6 +1497,140 @@ function Compat.CreateClearButton(parent, size, onClick)
   return btn
 end
 
+------------------------------------------------------------------------
+-- Visual themes (Settings > Theme): classic parchment, flat modern,
+-- translucent and midnight. Palettes mutate the Panel/Settings COLOR
+-- tables IN PLACE (same array identities), so widgets holding pbBaseBg
+-- references repaint with the new values on the next Refresh. Panes are
+-- registered so their flat/translucent backgrounds can be reapplied.
+------------------------------------------------------------------------
+
+Compat.THEME_ORDER = { "classic", "modern", "transparent", "midnight" }
+
+local THEME_PALETTES = {
+  classic = {
+    pane = { 1.00, 0.96, 0.88 }, paneAlpha = 1.0,
+    colors = {},
+  },
+  modern = {
+    pane = { 0.10, 0.12, 0.16 }, paneAlpha = 0.97,
+    colors = {
+      rowBg = { 0.13, 0.15, 0.19, 0.96 }, rowHov = { 0.20, 0.24, 0.31, 0.98 }, rowBd = { 0.35, 0.42, 0.52, 1.00 },
+      hotBg = { 0.16, 0.23, 0.30, 0.97 }, hotBd = { 0.45, 0.75, 0.95, 1.00 },
+      emptyBg = { 0.10, 0.12, 0.16, 0.55 }, emptyBd = { 0.30, 0.38, 0.48, 0.70 },
+      slotBg = { 0.07, 0.09, 0.12, 0.97 }, slotBd = { 0.38, 0.48, 0.60, 1.00 },
+      barBg = { 0.08, 0.10, 0.13, 0.95 }, barBd = { 0.32, 0.40, 0.50, 0.95 },
+      insetBg = { 0.11, 0.13, 0.18, 0.96 }, insetBd = { 0.35, 0.42, 0.52, 1.00 },
+      inkRule = { 0.45, 0.55, 0.68, 0.55 },
+    },
+  },
+  transparent = {
+    pane = { 0.05, 0.06, 0.08 }, paneAlpha = 0.48,
+    colors = {
+      rowBg = { 0.08, 0.09, 0.11, 0.62 }, rowHov = { 0.16, 0.18, 0.22, 0.72 }, rowBd = { 0.45, 0.50, 0.58, 0.75 },
+      hotBg = { 0.12, 0.20, 0.26, 0.72 }, hotBd = { 0.55, 0.80, 0.98, 0.90 },
+      emptyBg = { 0.06, 0.07, 0.09, 0.35 }, emptyBd = { 0.35, 0.42, 0.52, 0.50 },
+      slotBg = { 0.05, 0.06, 0.08, 0.68 }, slotBd = { 0.42, 0.52, 0.64, 0.80 },
+      barBg = { 0.05, 0.06, 0.08, 0.62 }, barBd = { 0.35, 0.42, 0.52, 0.70 },
+      insetBg = { 0.07, 0.08, 0.10, 0.66 }, insetBd = { 0.38, 0.44, 0.54, 0.80 },
+      inkRule = { 0.50, 0.58, 0.70, 0.40 },
+    },
+  },
+  midnight = {
+    pane = { 0.06, 0.05, 0.13 }, paneAlpha = 0.98,
+    colors = {
+      rowBg = { 0.11, 0.10, 0.20, 0.96 }, rowHov = { 0.18, 0.16, 0.32, 0.98 }, rowBd = { 0.42, 0.36, 0.62, 1.00 },
+      hotBg = { 0.20, 0.16, 0.34, 0.97 }, hotBd = { 0.72, 0.58, 1.00, 1.00 },
+      emptyBg = { 0.08, 0.07, 0.16, 0.55 }, emptyBd = { 0.34, 0.28, 0.54, 0.65 },
+      slotBg = { 0.06, 0.05, 0.12, 0.97 }, slotBd = { 0.46, 0.38, 0.68, 1.00 },
+      barBg = { 0.06, 0.05, 0.13, 0.95 }, barBd = { 0.38, 0.32, 0.58, 0.95 },
+      insetBg = { 0.09, 0.08, 0.18, 0.96 }, insetBd = { 0.42, 0.36, 0.62, 1.00 },
+      inkRule = { 0.48, 0.40, 0.72, 0.55 },
+    },
+  },
+}
+
+local COLOR_SNAPSHOTS = {}
+
+function Compat.GetTheme()
+  local t = ns.db and ns.db.theme
+  for _, name in ipairs(Compat.THEME_ORDER) do
+    if t == name then return t end
+  end
+  return "classic"
+end
+
+function Compat.ApplyPaneTheme(pane, theme)
+  if type(pane) ~= "table" or type(pane.parchment) ~= "table" then return end
+  theme = theme or Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local userAlpha = 0.94
+  if ns.db and ns.db.panelAlpha then
+    userAlpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+  end
+  local vigs = { pane.vigTop, pane.vigBot, pane.vigLeft, pane.vigRight }
+  if theme == "classic" then
+    if type(pane.themeBg) == "table" and type(pane.themeBg.Hide) == "function" then pane.themeBg:Hide() end
+    pane.parchment:Show()
+    pane.parchment:SetAlpha(math.max(0.80, userAlpha))
+    pane.parchment:SetVertexColor(1.00, 0.96, 0.88, 1.0)
+    if type(pane.grain) == "table" and type(pane.grain.Show) == "function" then pane.grain:Show() end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" and type(v.Show) == "function" then v:Show() end
+    end
+  else
+    pane.parchment:Hide()
+    local bg = pane.themeBg
+    if type(bg) ~= "table" then
+      bg = pane:CreateTexture(nil, "BACKGROUND", nil, 1)
+      bg:SetPoint("TOPLEFT", pane, "TOPLEFT", 3, -3)
+      bg:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -3, 3)
+      bg:SetTexture("Interface\\Buttons\\WHITE8X8")
+      pane.themeBg = bg
+    end
+    local a = (pal.paneAlpha or 0.97) * userAlpha
+    bg:SetVertexColor(pal.pane[1], pal.pane[2], pal.pane[3], a)
+    bg:Show()
+    if type(pane.grain) == "table" and type(pane.grain.Hide) == "function" then pane.grain:Hide() end
+    for _, v in ipairs(vigs) do
+      if type(v) == "table" and type(v.Hide) == "function" then v:Hide() end
+    end
+  end
+end
+
+function Compat.ApplyTheme()
+  local theme = Compat.GetTheme()
+  local pal = THEME_PALETTES[theme] or THEME_PALETTES.classic
+  local targets = {}
+  if ns.Panel and type(ns.Panel.COLOR) == "table" then targets[#targets + 1] = ns.Panel.COLOR end
+  if ns.Settings and type(ns.Settings.COLOR) == "table" then targets[#targets + 1] = ns.Settings.COLOR end
+  for _, tbl in ipairs(targets) do
+    local orig = COLOR_SNAPSHOTS[tbl]
+    if not orig then
+      orig = {}
+      for k, v in pairs(tbl) do
+        if type(v) == "table" then orig[k] = { v[1], v[2], v[3], v[4] } end
+      end
+      COLOR_SNAPSHOTS[tbl] = orig
+    end
+    local src = (theme == "classic") and orig or pal.colors
+    for k, vals in pairs(src) do
+      local cur = tbl[k]
+      if type(cur) == "table" and type(vals) == "table" then
+        for i = 1, 4 do
+          if vals[i] ~= nil then cur[i] = vals[i] end
+        end
+      end
+    end
+  end
+  if ns.Fonts and ns.Fonts.ApplyInkTheme then ns.Fonts:ApplyInkTheme() end
+  if Compat._themePanes then
+    for pane in pairs(Compat._themePanes) do
+      Compat.ApplyPaneTheme(pane, theme)
+    end
+  end
+end
+
 -- Native Blizzard Inset / NineSlice parchment panel with aspect-preserving stationery texture
 -- (no torn borders or stretching) and soft inner edge shadow vignettes.
 function Compat.CreateParchmentPane(parent)
@@ -1463,6 +1731,10 @@ function Compat.CreateParchmentPane(parent)
   pane.vigBot = vigBot
   pane.vigLeft = vigLeft
   pane.vigRight = vigRight
+
+  if not Compat._themePanes then Compat._themePanes = {} end
+  Compat._themePanes[pane] = true
+  Compat.ApplyPaneTheme(pane)
 
   return pane
 end

@@ -65,9 +65,14 @@ local COLOR = {
   emptyBd = { 0.30, 0.22, 0.12, 0.65 },
   slotBg  = { 0.09, 0.07, 0.04, 0.96 },
   slotBd  = { 0.52, 0.41, 0.24, 1.00 },
+  barBg   = { 0.07, 0.05, 0.04, 0.94 },
+  barBd   = { 0.36, 0.28, 0.18, 0.95 },
+  insetBg = { 0.11, 0.08, 0.05, 0.95 },
+  insetBd = { 0.42, 0.32, 0.18, 1.00 },
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
+Panel.COLOR = COLOR
 
 local VALID_POINTS = {
   TOPLEFT = true, TOP = true, TOPRIGHT = true,
@@ -1056,12 +1061,25 @@ function Panel:UpdateInspector(rec)
     return
   end
 
-  ins.slot.icon:SetTexture(rec.icon)
+  -- Primary-action affordance: at a merchant the inspector swaps to the coin
+  -- icon (right-click sells), at a bank/mailbox to deposit/attach, and items
+  -- like food, poisons or gear show their use/apply/equip verb in the meta line.
+  local action = nil
+  if ns.Compat and ns.Compat.GetPrimaryBagAction then
+    local okA, resA = pcall(ns.Compat.GetPrimaryBagAction, rec)
+    if okA then action = resA end
+  end
+  self._inspectorAction = action
+  ins.slot.icon:SetTexture((action and action.swap and action.icon) or rec.icon)
   ins.slot.icon:SetAlpha(1)
   ins.slot.icon:Show()
   ins.slot.count:SetText(rec.count > 1 and tostring(rec.count) or "")
   if type(ins.slot.SetBackdropBorderColor) == "function" then
-    ins.slot:SetBackdropBorderColor(qualityBorder(rec.quality))
+    if action and action.kind == "sell" then
+      ins.slot:SetBackdropBorderColor(1, 0.85, 0.30, 1)
+    else
+      ins.slot:SetBackdropBorderColor(qualityBorder(rec.quality))
+    end
   end
 
   local r, g, b = ns.Compat.GetItemQualityColor(rec.quality)
@@ -1085,6 +1103,9 @@ function Panel:UpdateInspector(rec)
   elseif bind == "boe" then
     metaParts[#metaParts + 1] = "|cff5ceb6b" .. ns.L("bindBoE") .. "|r"
   end
+  if action and action.labelKey then
+    metaParts[#metaParts + 1] = "|cffffd200" .. ns.L(action.labelKey) .. "|r"
+  end
   ins.meta:SetText(table.concat(metaParts, " · "))
 
   if ns.db and ns.db.showVendorPrice ~= false and (rec.sellPrice or 0) > 0 and not rec.hasNoValue then
@@ -1096,6 +1117,7 @@ function Panel:UpdateInspector(rec)
     ins.price:SetText("")
   end
   ins.loc:SetText(string.format("%s · #%d", rec.bagName or "", rec.slot or 0))
+  return action
 end
 
 local function registerSpecialFrame(name)
@@ -1516,7 +1538,15 @@ local function buildBagsHero(heroPane, topBar)
   }
 
   local function onSlotEnter(selfBtn)
-    Panel:UpdateInspector(selfBtn.pbRec)
+    local action = Panel:UpdateInspector(selfBtn.pbRec)
+    if type(selfBtn.pbActionBadge) == "table" then
+      if action and action.icon then
+        selfBtn.pbActionBadge:SetTexture(action.icon)
+        selfBtn.pbActionBadge:Show()
+      else
+        selfBtn.pbActionBadge:Hide()
+      end
+    end
     if GameTooltip and selfBtn.pbHasItem and selfBtn.pbBag ~= nil and selfBtn.pbSlot ~= nil then
       GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
       pcall(GameTooltip.SetBagItem, GameTooltip, selfBtn.pbBag, selfBtn.pbSlot)
@@ -1524,7 +1554,10 @@ local function buildBagsHero(heroPane, topBar)
     end
   end
 
-  local function onSlotLeave()
+  local function onSlotLeave(selfBtn)
+    if type(selfBtn) == "table" and type(selfBtn.pbActionBadge) == "table" then
+      selfBtn.pbActionBadge:Hide()
+    end
     if GameTooltip then GameTooltip:Hide() end
   end
 
@@ -1643,6 +1676,14 @@ local function buildBagsHero(heroPane, topBar)
 
     s.pbBadge = setShadow(ns.Fonts:String(skin, "OVERLAY", "NormalSmall"))
     s.pbBadge:SetPoint("TOPRIGHT", -2, -2)
+
+    -- Primary-action badge (sell coin / weapon / food / equip / use), shown
+    -- only while the slot is hovered or gamepad-selected.
+    s.pbActionBadge = skin:CreateTexture(nil, "OVERLAY")
+    s.pbActionBadge:SetSize(16, 16)
+    s.pbActionBadge:SetPoint("BOTTOMLEFT", 1, 1)
+    s.pbActionBadge:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    s.pbActionBadge:Hide()
 
     -- Dedicated non-interactive overlay host above pbSkin for external item badges (e.g. DoesItDie Plus / UsefulPlatesAndTooltips)
     local overlayHost = CreateFrame("Frame", nil, skin)
@@ -1852,8 +1893,8 @@ local function buildBagsHero(heroPane, topBar)
   ins:SetPoint("BOTTOMRIGHT", footer, "BOTTOMRIGHT", 0, 0)
   if type(ins.SetBackdrop) == "function" then
     ins:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    ins:SetBackdropColor(0.11, 0.08, 0.05, 0.95)
-    ins:SetBackdropBorderColor(0.42, 0.32, 0.18, 1)
+    ins:SetBackdropColor(unpack(COLOR.insetBg))
+    ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
   end
   ins.slot = makeSlotFrame(ins, 34)
   ins.slot:SetPoint("LEFT", 6, 0)
@@ -2833,8 +2874,8 @@ function Panel:Create()
   topBar:SetHeight(30)
   if type(topBar.SetBackdrop) == "function" then
     topBar:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    topBar:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    topBar:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    topBar:SetBackdropColor(unpack(COLOR.barBg))
+    topBar:SetBackdropBorderColor(unpack(COLOR.barBd))
   end
   self.topBar = topBar
 
@@ -2893,8 +2934,8 @@ function Panel:Create()
   tray:SetHeight(30)
   if type(tray.SetBackdrop) == "function" then
     tray:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    tray:SetBackdropColor(0.07, 0.05, 0.04, 0.94)
-    tray:SetBackdropBorderColor(0.36, 0.28, 0.18, 0.95)
+    tray:SetBackdropColor(unpack(COLOR.barBg))
+    tray:SetBackdropBorderColor(unpack(COLOR.barBd))
   end
   self.tray = tray
 
@@ -3320,6 +3361,18 @@ function Panel:ApplySettings()
   if not f or not ns.db then return end
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
+  if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  for _, chrome in ipairs({ self.topBar, self.tray, self.itemMenu }) do
+    if type(chrome) == "table" and type(chrome.SetBackdropColor) == "function" then
+      chrome:SetBackdropColor(unpack(COLOR.barBg))
+      chrome:SetBackdropBorderColor(unpack(COLOR.barBd))
+    end
+  end
+  local ins = self.bagsUI and self.bagsUI.inspector
+  if type(ins) == "table" and type(ins.SetBackdropColor) == "function" then
+    ins:SetBackdropColor(unpack(COLOR.insetBg))
+    ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
+  end
   local alpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
   if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
   if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
@@ -3342,8 +3395,8 @@ local function paintSideTab(btn, active, baseY)
     btn:SetSize(42, 38)
     btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY + 1)
     if type(btn.SetBackdropColor) == "function" then
-      btn:SetBackdropColor(0.30, 0.20, 0.08, 0.98)
-      btn:SetBackdropBorderColor(0.98, 0.80, 0.26, 1.0)
+      btn:SetBackdropColor(unpack(COLOR.hotBg))
+      btn:SetBackdropBorderColor(unpack(COLOR.hotBd))
     end
     if btn.icon then
       btn.icon:SetSize(24, 24)
@@ -3354,8 +3407,8 @@ local function paintSideTab(btn, active, baseY)
     btn:SetSize(36, 36)
     btn:SetPoint("TOPRIGHT", btn:GetParent(), "TOPLEFT", 2, baseY)
     if type(btn.SetBackdropColor) == "function" then
-      btn:SetBackdropColor(0.11, 0.09, 0.07, 0.95)
-      btn:SetBackdropBorderColor(0.48, 0.38, 0.22, 0.95)
+      btn:SetBackdropColor(unpack(COLOR.rowBg))
+      btn:SetBackdropBorderColor(unpack(COLOR.rowBd))
     end
     if btn.icon then
       btn.icon:SetSize(22, 22)

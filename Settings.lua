@@ -27,6 +27,7 @@ local COLOR = {
   ink     = { 0.14, 0.08, 0.02, 1.00 },
   inkRule = { 0.24, 0.15, 0.05, 0.60 },
 }
+Settings.COLOR = COLOR
 
 local SORT_MODES = { "category", "quality", "native" }
 
@@ -144,6 +145,10 @@ local function makeToggleRow(parent, height, isHighlight, labelKey, getVal, setV
   row.chk = chk
 
   row.pbRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pbBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pbBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     if type(chk.SetChecked) == "function" then
       chk:SetChecked(getVal() == true)
@@ -222,6 +227,10 @@ local function makeStepperRow(parent, height, labelKey, stepFn, formatFn, canSte
     ns.Compat.PlaySound("click")
   end
   row.pbRefresh = function()
+    if type(row.SetBackdropColor) == "function" then
+      row:SetBackdropColor(unpack(row.pbBaseBg))
+      row:SetBackdropBorderColor(unpack(row.pbBaseBd))
+    end
     row.label:SetText(ns.L(labelKey))
     pill.text:SetText(tostring(formatFn()))
     if type(canStepFn) == "function" then
@@ -337,7 +346,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 24
+    ry = ry - 22
     view.rows[#view.rows + 1] = r
   end
 
@@ -380,6 +389,16 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         return (d < 0 and cur > 75) or (d > 0 and cur < 150)
       end,
       fmt = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
+    { kind = "step", key = "setTheme",
+      step = function(d)
+        local order = (ns.Compat and ns.Compat.THEME_ORDER) or { "classic", "modern", "transparent", "midnight" }
+        local cur = (ns.db and ns.db.theme) or "classic"
+        local idx = 1
+        for i, name in ipairs(order) do if name == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #order) + 1
+        ns.Set("theme", order[idx])
+      end,
+      fmt = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
     { kind = "step", key = "setBagCols",
       step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 12) + d))) end,
       canStep = function(d)
@@ -411,7 +430,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 23
+    ry = ry - 21
     view.rows[#view.rows + 1] = r
   end
 
