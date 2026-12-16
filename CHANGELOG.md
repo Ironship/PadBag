@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.14
+
+- **Broader Primary-Action Coverage**:
+  - Readable books/letters now show **Read**, recipes/plans/patterns show **Learn**, and non-equippable containers (lockboxes, crates) show **Open**, each with its own badge/cursor affordance.
+  - Food & Drink only shows **Eat / Drink** when the item actually has a use effect — raw cooking ingredients no longer claim to be edible.
+  - Generic **Use** detection now falls back to the localized tooltip "Use:" line when `IsUsableItem` answers no (level/power/cooldown requirements), limited to plausibly-usable classes so reagents and trade goods stay badge-free.
+
 ## 0.1.13
 
 - **Equip Detection Fix**:

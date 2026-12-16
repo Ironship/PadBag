@@ -985,6 +985,9 @@ local PRIMARY_ACTION_ICONS = {
   food = "Interface\\Icons\\INV_Misc_Food_01",
   equip = "Interface\\Icons\\INV_Misc_Gear_01",
   use = "Interface\\Icons\\INV_Misc_Gear_01",
+  read = "Interface\\Icons\\INV_Misc_Book_09",
+  learn = "Interface\\Icons\\INV_Misc_Book_09",
+  open = "Interface\\Icons\\INV_Box_01",
 }
 
 -- Well-known weapon-applied consumables whose subclass is not always
@@ -1015,6 +1018,35 @@ local function isItemUsable(item)
     local ok, usable = pcall(IsUsableItem, item)
     if ok and (usable == true or usable == 1) then return true end
   end
+  return false
+end
+
+-- Localized "Use:" tooltip prefixes. Used as a fallback when IsUsableItem
+-- says no (level/power/cooldown requirements) but the item clearly has an
+-- on-use effect — and to keep raw cooking ingredients (no Use line) from
+-- being labelled as food you can eat.
+local USE_LINE_PATTERNS = {
+  "use:", "use ", "benutzen", "użyj", "utiliser", "utilisez",
+  "usar", "usa:", "использовать", "사용", "使用",
+}
+
+local function tooltipHasUseLine(rec)
+  if not rec or rec.bag == nil or rec.slot == nil then return false end
+  local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
+  for _, row in ipairs(lines) do
+    local text = Compat.LowerUTF8((row.lt or "") .. " " .. (row.rt or ""))
+    if text ~= "" then
+      for _, pat in ipairs(USE_LINE_PATTERNS) do
+        if text:find(pat, 1, true) then return true end
+      end
+    end
+  end
+  return false
+end
+
+local function isUsableOrUseLine(rec, allowScan)
+  if isItemUsable(rec.link or rec.itemID) then return true end
+  if allowScan then return tooltipHasUseLine(rec) end
   return false
 end
 
@@ -1107,17 +1139,40 @@ function Compat.GetPrimaryBagAction(rec)
     return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true, cursor = "Interface/Icons/INV_Misc_Gear_01.crosshair" }
   end
 
-  -- 4. Food & Drink consumables are eaten/drunk on use.
   local cid = tonumber(rec.classID)
   local scid = tonumber(rec.subClassID) or 0
-  if (cid == 0 or cid == 15) and scid == 4 then
+
+  -- 4. Readable books/letters are read on use.
+  if rec.readable then
+    return { kind = "read", icon = PRIMARY_ACTION_ICONS.read, labelKey = "actRead", swap = false, cursor = "INTERACT_CURSOR" }
+  end
+
+  -- 5. Recipes/plans/patterns (class 9) are learned on use.
+  if cid == 9 and isUsableOrUseLine(rec, true) then
+    return { kind = "learn", icon = PRIMARY_ACTION_ICONS.learn, labelKey = "actLearn", swap = false, cursor = "INTERACT_CURSOR" }
+  end
+
+  -- 6. Non-equippable containers (lockboxes, crates) are opened on use.
+  --    Equippable bags already returned as Equip above.
+  if cid == 1 then
+    return { kind = "open", icon = PRIMARY_ACTION_ICONS.open, labelKey = "actOpen", swap = true, cursor = "INTERACT_CURSOR" }
+  end
+
+  -- 7. Food & Drink consumables are eaten/drunk on use — but only when the
+  --    item actually has a Use effect (raw cooking ingredients have none).
+  if (cid == 0 or cid == 15) and scid == 4 and isUsableOrUseLine(rec, true) then
     return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
   end
 
-  -- 5. Anything else usable (potions, bandages, hearthstones, toys, pets,
-  --    quest items with an on-use effect, ...). Keep the item's own icon in
-  --    the inspector; the slot badge + verb text carry the signal.
-  if isItemUsable(rec.link or rec.itemID) then
+  -- 8. Anything else usable (potions, flasks, bandages, explosives, scrolls,
+  --    keys, hearthstones, toys, pets, mounts, usable quest items, ...).
+  --    Keep the item's own icon in the inspector; the slot badge + verb (and
+  --    the interact cursor in MKB mode) carry the signal. The tooltip
+  --    Use-line fallback is limited to the classes that can plausibly be
+  --    used, so reagent/trade-goods hovers stay cheap and badge-free.
+  local allowScan = (cid == 0 or cid == 9 or cid == 12 or cid == 15 or cid == nil or cid == -1
+    or rec.category == "consumable" or rec.category == "misc" or rec.category == "quest")
+  if isUsableOrUseLine(rec, allowScan) then
     return { kind = "use", icon = PRIMARY_ACTION_ICONS.use, labelKey = "actUseItem", swap = false, cursor = "INTERACT_CURSOR" }
   end
   return nil
