@@ -982,13 +982,10 @@ end
 -- (equip, read, learn, open, consumable kinds via Enum.ItemConsumableSubclass,
 -- weapon/lure apply, or plain use).
 --
--- Returns { kind, icon, labelKey, cursorToken } or nil.
--- `icon` points to a 64x64 transparent cutout TGA in Media\Actions\.
--- `cursorToken` is ONLY set for built-in WoW SetCursor tokens
--- (BUY_CURSOR, MAIL_CURSOR, ATTACK_CURSOR, INTERACT_CURSOR); WoW's hardware
--- cursor rejects custom Interface\AddOns paths (turning the cursor into a
--- black square), so all other actions use a borderless transparent cutout
--- follower in Panel.
+-- Returns { kind, icon, labelKey } or nil.
+-- `icon` points to a 64x64 transparent cutout TGA in Media\Actions\; Panel
+-- renders it as a crisp borderless 26x26 cutout beside the pointer in MKB mode
+-- (unified visual style, never swapping to blurry legacy Blizzard cursors).
 ------------------------------------------------------------------------
 
 local ACTION_ART_BASE = "Interface\\AddOns\\PadBag\\Media\\Actions\\"
@@ -1007,6 +1004,7 @@ local PRIMARY_ACTION_ICONS = {
   scroll       = ACTION_ART_BASE .. "scroll.tga",
   equip        = ACTION_ART_BASE .. "equip.tga",
   equip_weapon = ACTION_ART_BASE .. "equip_weapon.tga",
+  equip_ammo   = ACTION_ART_BASE .. "equip_ammo.tga",
   equip_bag    = ACTION_ART_BASE .. "equip_bag.tga",
   read         = ACTION_ART_BASE .. "read.tga",
   learn        = ACTION_ART_BASE .. "learn.tga",
@@ -1279,14 +1277,13 @@ local function isPoisonAction(rec, f)
   return false
 end
 
-local function makeAction(kind, labelKey, cursorToken, artKey)
+local function makeAction(kind, labelKey, artKey)
   local key = artKey or kind
   if not PRIMARY_ACTION_ICONS[key] then key = "use" end
   return {
     kind = kind,
     icon = PRIMARY_ACTION_ICONS[key],
     labelKey = labelKey,
-    cursorToken = cursorToken,
   }
 end
 
@@ -1300,10 +1297,10 @@ function Compat.GetPrimaryBagAction(rec)
   -- 1. Interaction-context verbs (mirror what Right-Click actually executes).
   local ctx = Compat.GetInteractionContext()
   if ctx == "merchant" and (tonumber(rec.sellPrice) or 0) > 0 and not rec.hasNoValue then
-    return makeAction("sell", "menuSell", "BUY_CURSOR")
+    return makeAction("sell", "menuSell")
   end
   if ctx == "bank" then
-    return makeAction("deposit", "menuDeposit", nil)
+    return makeAction("deposit", "menuDeposit")
   end
   if ctx == "mail" then
     local canAttach = true
@@ -1315,48 +1312,51 @@ function Compat.GetPrimaryBagAction(rec)
       canAttach = false
     end
     if canAttach then
-      return makeAction("attach", "menuAttach", "MAIL_CURSOR")
+      return makeAction("attach", "menuAttach")
     end
   end
   if ctx == "trade" then
-    return makeAction("trade", "menuTrade", nil)
+    return makeAction("trade", "menuTrade")
   end
 
   local id = tonumber(rec.itemID)
   local cid = tonumber(rec.classID)
   local scid = tonumber(rec.subClassID) or 0
 
-  -- 2. Equippable gear, weapons, bags and profession tools.
+  -- 2. Equippable gear, weapons, ammo, bags and profession tools.
   if Compat.IsEquippableItem(rec) then
     local artKey = "equip"
     if cid == 1 or rec.equipLoc == "INVTYPE_BAG" or rec.equipLoc == "INVTYPE_QUIVER" then
       artKey = "equip_bag"
+    elseif cid == 6 or rec.equipLoc == "INVTYPE_AMMO" then
+      artKey = "equip_ammo"
     elseif cid == 2 or (type(rec.equipLoc) == "string" and WEAPON_EQUIP_LOCS[rec.equipLoc]) then
       artKey = "equip_weapon"
     end
-    return makeAction("equip", "actEquip", nil, artKey)
+    return makeAction("equip", "actEquip", artKey)
   end
 
   -- 3. Readable books/letters.
   if rec.readable then
-    return makeAction("read", "actRead", nil)
+    return makeAction("read", "actRead")
   end
 
   -- 4. Verified fishing lures & weapon oils.
   if id and FISHING_LURE_ITEM_IDS[id] then
-    return makeAction("lure", "actApplyWeapon", nil)
+    return makeAction("lure", "actApplyWeapon")
   end
   if id and WEAPON_OIL_ITEM_IDS[id] then
-    return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+    return makeAction("apply", "actApplyWeapon")
   end
 
   -- 5. Lockboxes / clams / crates with direct hasLoot flag (or non-equippable container).
   if rec.hasLoot or cid == 1 then
-    return makeAction("open", "actOpen", nil)
+    return makeAction("open", "actOpen")
   end
 
   local itemRef = rec.link or rec.itemID
-  local usableFast = isItemUsable(itemRef)
+  local hasSpell = isItemSpellPresent(itemRef)
+  local usableFast = hasSpell or isItemUsable(itemRef)
   local scanFlags = nil
   local function flags()
     if not scanFlags then scanFlags = getTooltipActionFlags(rec) end
@@ -1365,16 +1365,15 @@ function Compat.GetPrimaryBagAction(rec)
 
   -- 6. Recipes / plans / patterns (class 9).
   if cid == 9 and (usableFast or flags().hasUse) then
-    return makeAction("learn", "actLearn", nil)
+    return makeAction("learn", "actLearn")
   end
 
   -- 7. Retail / modern Item Enhancement class (class 8).
   if cid == 8 then
     local f = flags()
-    if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+    if f.useLure then return makeAction("lure", "actApplyWeapon") end
     if usableFast or f.hasUse then
-      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
-      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+      return makeAction(isPoisonAction(rec, f) and "poison" or "apply", "actApplyWeapon")
     end
   end
 
@@ -1384,63 +1383,62 @@ function Compat.GetPrimaryBagAction(rec)
     local ck = consumableSubclassKind(rec)
     if ck == "enhance" then
       local f = flags()
-      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
-      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
-      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+      if f.useLure then return makeAction("lure", "actApplyWeapon") end
+      return makeAction(isPoisonAction(rec, f) and "poison" or "apply", "actApplyWeapon")
     end
     if usableFast or flags().hasUse then
-      if ck == "scroll" then return makeAction("scroll", "actUseItem", nil) end
+      if ck == "scroll" then return makeAction("scroll", "actUseItem") end
       if ck == "food" then
         local f = flags()
-        local fKind = (f.useMana and not f.useHealth) and "drink" or "food"
-        return makeAction(fKind, "actEatDrink", nil)
+        return makeAction((f.useMana and not f.useHealth) and "drink" or "food", "actEatDrink")
       end
-      if ck == "potion" then return makeAction("potion", "actUseItem", nil) end
-      if ck == "use" then return makeAction("use", "actUseItem", "INTERACT_CURSOR") end
+      if ck == "potion" then return makeAction("potion", "actUseItem") end
+      if ck == "use" then return makeAction("use", "actUseItem") end
       local f = flags()
-      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      if f.useLure then return makeAction("lure", "actApplyWeapon") end
       if f.useWeapon then
-        if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
-        return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+        return makeAction(isPoisonAction(rec, f) and "poison" or "apply", "actApplyWeapon")
       end
-      return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+      return makeAction("use", "actUseItem")
     end
     return nil
   end
 
-  -- 9. Openable Misc / Quest containers (lockboxes when hasLoot wasn't populated).
+  -- 9. Openable or truly usable Misc / Quest items (require a real item spell
+  --    or tooltip Use:/Open line — IsUsableItem alone is true for plain junk).
   if cid == 15 or cid == 12 then
     local f = flags()
-    if f.hasOpen then return makeAction("open", "actOpen", nil) end
+    if f.hasOpen then return makeAction("open", "actOpen") end
     if (cid == 15 and (scid == 0 or scid == 4)) then
-      if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      if f.useLure then return makeAction("lure", "actApplyWeapon") end
       if f.useWeapon then
-        if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
-        return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+        return makeAction(isPoisonAction(rec, f) and "poison" or "apply", "actApplyWeapon")
       end
     end
-    if usableFast or f.hasUse then
-      return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+    if hasSpell or f.hasUse then
+      return makeAction("use", "actUseItem")
     end
     return nil
   end
 
-  -- 10. Trade goods (class 7): only when truly usable (e.g. classic poisons/stones
-  --     or explosives), never raw fish/cloth/herbs/ore/reagents.
-  if cid == 7 and usableFast then
+  -- 10. Trade goods (class 7): only when carrying an actual spell (e.g. classic
+  --     poisons/stones/explosives), never raw fish/cloth/herbs/ore/reagents.
+  if cid == 7 and hasSpell then
     local f = flags()
-    if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+    if f.useLure then return makeAction("lure", "actApplyWeapon") end
     if f.useWeapon then
-      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
-      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+      return makeAction(isPoisonAction(rec, f) and "poison" or "apply", "actApplyWeapon")
     end
-    return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+    if f.hasUse then
+      return makeAction("use", "actUseItem")
+    end
+    return nil
   end
 
   -- 11. Any other plausibly-usable item (e.g. unknown classID before cache warm).
   if (cid == nil or cid == -1 or rec.category == "consumable" or rec.category == "misc" or rec.category == "quest")
-      and (usableFast or flags().hasUse) then
-    return makeAction("use", "actUseItem", "INTERACT_CURSOR")
+      and (hasSpell or flags().hasUse) then
+    return makeAction("use", "actUseItem")
   end
 
   return nil

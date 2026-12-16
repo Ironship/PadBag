@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.25
+
+- **Unified Cutout Hover Icons & Classification Polish**:
+  - Dropped legacy Blizzard cursor swaps (`BUY_CURSOR`, `MAIL_CURSOR`, `ATTACK_CURSOR`, `INTERACT_CURSOR`): every MKB bag hover now displays the crisp 26×26 borderless transparent cutout (`Media/Actions/*.tga`) beside the pointer for one consistent, sharp visual style.
+  - Added `equip_ammo.tga` (arrow icon from QuestieNoBG) so arrows and bullets (`INVTYPE_AMMO` / class 6) show an arrow instead of armor shoulders.
+  - Tightened Trade Goods (`classID 7`) and Misc/Quest (`classID 15/12`) usability checks to require an actual item spell (`GetItemSpell`) or tooltip `Use:` line instead of `IsUsableItem`, so raw fish, herbs, ore, cloth, and plain junk never show a spurious Use gear.
+
 ## 0.1.24
 
 - **Fixed Black-Square Hover Cursor**:

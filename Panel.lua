@@ -1147,15 +1147,6 @@ local function isCursorBusy()
     or (type(CursorHasMacro) == "function" and CursorHasMacro())
 end
 
-local function resetNativeCursor()
-  if type(SetCursor) == "function" then
-    pcall(SetCursor, nil)
-  end
-  if type(ResetCursor) == "function" then
-    pcall(ResetCursor)
-  end
-end
-
 local function positionCursorBadge(badge)
   if type(GetCursorPosition) ~= "function" then return end
   local cx, cy = GetCursorPosition()
@@ -1195,10 +1186,9 @@ local function hideActionCursorBadge(panel)
   end
 end
 
--- Mouse-cursor affordance for the primary bag action (MKB mode): uses native
--- Blizzard cursor tokens where WoW provides one (BUY/MAIL/ATTACK/INTERACT)
--- and a borderless 26x26 transparent cutout follower for everything else
--- (WoW's HardwareCursor rejects custom addon paths in SetCursor with a black square).
+-- Mouse-cursor affordance for the primary bag action (MKB mode): renders a
+-- unified, crisp 26x26 borderless transparent cutout beside the pointer for
+-- every action (never swaps to low-res legacy Blizzard cursor icons).
 function Panel:SetActionCursor(action, ownerSlot)
   if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
   local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
@@ -1206,54 +1196,32 @@ function Panel:SetActionCursor(action, ownerSlot)
     or (self.itemMenu and self.itemMenu:IsShown())
     or (self.frame and not self.frame:IsShown())
     or (self.activeTab ~= "bags")
-  if type(action) ~= "table" or blocked then
-    if self._actionCursor ~= nil then
-      self._actionCursor = nil
-      resetNativeCursor()
-    end
+  if type(action) ~= "table" or blocked or type(action.icon) ~= "string" or action.icon == "" then
     hideActionCursorBadge(self)
     return
   end
 
-  if type(action.cursorToken) == "string" and action.cursorToken ~= "" then
-    hideActionCursorBadge(self)
-    if self._actionCursor ~= action.cursorToken then
-      self._actionCursor = action.cursorToken
-      if type(SetCursor) == "function" then pcall(SetCursor, action.cursorToken) end
-    end
-    return
+  local badge = ensureActionCursorBadge(self)
+  if self._cursorBadgeIcon ~= action.icon then
+    badge.shadow:SetTexture(action.icon)
+    badge.icon:SetTexture(action.icon)
+    self._cursorBadgeIcon = action.icon
   end
-
-  if self._actionCursor ~= nil then
-    self._actionCursor = nil
-    resetNativeCursor()
-  end
-
-  if type(action.icon) == "string" and action.icon ~= "" then
-    local badge = ensureActionCursorBadge(self)
-    if self._cursorBadgeIcon ~= action.icon then
-      badge.shadow:SetTexture(action.icon)
-      badge.icon:SetTexture(action.icon)
-      self._cursorBadgeIcon = action.icon
-    end
-    positionCursorBadge(badge)
-    if not badge:IsShown() then
-      badge:Show()
-      badge:SetScript("OnUpdate", function(selfB)
-        local slot = Panel._hoveredSlot
-        if not Panel.frame or not Panel.frame:IsShown() or Panel.activeTab ~= "bags"
-            or (Panel.itemMenu and Panel.itemMenu:IsShown()) or isCursorBusy()
-            or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
-            or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
-          Panel._hoveredSlot = nil
-          Panel:SetActionCursor(nil)
-          return
-        end
-        positionCursorBadge(selfB)
-      end)
-    end
-  else
-    hideActionCursorBadge(self)
+  positionCursorBadge(badge)
+  if not badge:IsShown() then
+    badge:Show()
+    badge:SetScript("OnUpdate", function(selfB)
+      local slot = Panel._hoveredSlot
+      if not Panel.frame or not Panel.frame:IsShown() or Panel.activeTab ~= "bags"
+          or (Panel.itemMenu and Panel.itemMenu:IsShown()) or isCursorBusy()
+          or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+          or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
+        Panel._hoveredSlot = nil
+        Panel:SetActionCursor(nil)
+        return
+      end
+      positionCursorBadge(selfB)
+    end)
   end
 end
 
