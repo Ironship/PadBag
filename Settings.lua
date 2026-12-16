@@ -30,6 +30,7 @@ local COLOR = {
 Settings.COLOR = COLOR
 
 local SORT_MODES = { "category", "quality", "native" }
+local JUNK_MAX_VALUES = { 0, 100, 500, 1000, 5000, 10000, 50000 } -- copper per item, 0 = unlimited
 
 local function setShadow(fs)
   if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
@@ -280,6 +281,31 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setAutoSellJunk",
       get = function() return ns.db and ns.db.autoSellJunk == true end,
       set = function(v) ns.Set("autoSellJunk", v) end },
+    { kind = "step", key = "setJunkMaxValue",
+      step = function(d)
+        local cur = tonumber(ns.db and ns.db.junkMaxValue) or 0
+        local idx = 1
+        for i, v in ipairs(JUNK_MAX_VALUES) do if v == cur then idx = i break end end
+        idx = math.max(1, math.min(#JUNK_MAX_VALUES, idx + d))
+        ns.Set("junkMaxValue", JUNK_MAX_VALUES[idx])
+      end,
+      canStep = function(d)
+        local cur = tonumber(ns.db and ns.db.junkMaxValue) or 0
+        local idx = 1
+        for i, v in ipairs(JUNK_MAX_VALUES) do if v == cur then idx = i break end end
+        return (d < 0 and idx > 1) or (d > 0 and idx < #JUNK_MAX_VALUES)
+      end,
+      fmt = function()
+        local v = tonumber(ns.db and ns.db.junkMaxValue) or 0
+        if v <= 0 then return ns.L("junkMaxUnlimited") end
+        return ns.Compat.FormatMoneyCompact(v)
+      end },
+    { kind = "toggle", key = "setJunkExcludeProfessions",
+      get = function() return ns.db and ns.db.junkExcludeProfessions ~= false end,
+      set = function(v) ns.Set("junkExcludeProfessions", v) end },
+    { kind = "toggle", key = "setJunkExcludeEquippable",
+      get = function() return ns.db and ns.db.junkExcludeEquippable ~= false end,
+      set = function(v) ns.Set("junkExcludeEquippable", v) end },
     { kind = "toggle", key = "setGroupByCategory",
       get = function() return ns.db and ns.db.groupByCategory == true end,
       set = function(v) ns.Set("groupByCategory", v) end },
@@ -296,10 +322,12 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
 
   local y = -18
   for _, d in ipairs(leftDefs) do
-    local r = makeToggleRow(leftPane, 23, d.hot, d.key, d.get, d.set)
+    local r = d.kind == "step"
+      and makeStepperRow(leftPane, 23, d.key, d.step, d.fmt, d.canStep)
+      or makeToggleRow(leftPane, 23, d.hot, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, y)
     r:SetPoint("TOPRIGHT", 0, y)
-    y = y - 26
+    y = y - 23
     view.rows[#view.rows + 1] = r
   end
 

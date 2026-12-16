@@ -47,6 +47,37 @@ local function classifyItem(classID, subClassID, quality, isQuest, hasNoValue, i
   return "misc"
 end
 
+-- Profession tools that must never be treated as junk, even on clients that
+-- report them as Poor/grey: Skinning Knife, Mining Pick, fishing poles.
+local TOOL_ITEM_IDS = {
+  [6158] = true, [2739] = true, [6256] = true, [6365] = true,
+  [19022] = true, [19972] = true,
+}
+
+-- A grey item is only junk-SELLABLE when it passes the user's junk rules:
+-- never profession tools, optionally never equippable items or profession
+-- reagents/trade goods, and never above the per-item value cap (copper,
+-- 0 = unlimited). Classification (`isJunk`) stays purely quality-based so
+-- the Junk filter/badge still show every grey item.
+function Engine:IsJunkSellable(rec)
+  if not rec or rec.empty or not rec.isJunk then return false end
+  if TOOL_ITEM_IDS[tonumber(rec.itemID)] then return false end
+  local db = ns.db
+  if db then
+    if db.junkExcludeEquippable ~= false and type(rec.equipLoc) == "string" and rec.equipLoc ~= "" then
+      return false
+    end
+    if db.junkExcludeProfessions ~= false
+        and (rec.isCraftingReagent == true or rec.category == "trade"
+          or rec.classID == 7 or rec.classID == 3 or rec.classID == 9) then
+      return false
+    end
+    local cap = tonumber(db.junkMaxValue) or 0
+    if cap > 0 and (tonumber(rec.sellPrice) or 0) > cap then return false end
+  end
+  return true
+end
+
 function Engine:BuildSlotRecord(bag, slot, bagMeta)
   local info = ns.Compat.GetBagItemInfo(bag, slot)
   if not info then
@@ -169,7 +200,7 @@ function Engine:Scan(filterBagID, category, searchText, showEmpty)
         if not meta.isKeyring and not meta.isReagent then
           stats.usedSlots = stats.usedSlots + 1
         end
-        if rec.isJunk then
+        if self:IsJunkSellable(rec) then
           stats.junkCount = stats.junkCount + 1
           stats.junkValue = stats.junkValue + (rec.sellPrice * rec.count)
         end
@@ -385,7 +416,7 @@ function Engine:FindNextJunkSlot()
     local meta = ns.Compat.GetBagMeta(bag)
     for slot = 1, meta.slots do
       local rec = self:BuildSlotRecord(bag, slot, meta)
-      if not rec.empty and not rec.locked and rec.isJunk then
+      if not rec.empty and not rec.locked and self:IsJunkSellable(rec) then
         local key = bag .. ":" .. slot .. ":" .. rec.itemID
         if not self.skipped[key] then
           return rec, key

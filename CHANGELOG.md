@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.18
+
+- **Configurable Junk Selling**:
+  - New Settings controls under auto-sell: **Junk max item value** (per-item vendor price cap: any value, 1s, 5s, 10s, 50s, 1g, 5g), **Never sell profession items** (crafting reagents/trade goods excluded) and **Never sell equippable items** (tools/gear excluded) — both exclusions on by default.
+  - Profession tools (Skinning Knife, Mining Pick, fishing poles) are now hard-excluded from junk selling on every client, so a grey-reported tool can no longer be sold as junk by manual or auto sell-junk. The tray junk value and `/pbag junk` preview only count items that pass all rules.
+
 ## 0.1.17
 
 - **Transparent Theme Is Transparent Now**:

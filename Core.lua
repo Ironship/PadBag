@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.17"
+ns.VERSION = "0.1.18"
 
 local DEFAULTS = {
   enabled = true,
@@ -18,6 +18,9 @@ local DEFAULTS = {
 
   -- Bag behavior
   autoSellJunk = false,     -- off by default for safety
+  junkMaxValue = 0,         -- max sell price per junk item in copper, 0 = unlimited
+  junkExcludeProfessions = true,  -- never junk-sell crafting reagents / trade-profession items
+  junkExcludeEquippable = true,   -- never junk-sell equippable items (tools, gear)
   groupByCategory = false,  -- visually group & sort items by category in All view
   showEmptySlots = true,    -- show empty slots in All view
   showItemLevel = true,     -- show item level badge on armor/weapons
