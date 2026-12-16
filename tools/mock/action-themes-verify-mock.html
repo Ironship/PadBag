@@ -95,7 +95,7 @@
     <tbody id="junkRows"></tbody>
   </table>
   <div class="note" id="junkTotal"></div>
-  <div class="note">Narzędzia profesji (Skinning Knife 6158, Mining Pick 2739, wędki 6256/6365/19022/19972) są zawsze KEEP. Wiersze reagent/equippable symulują „zgłoszone jako szare” przypadki brzegowe — ochrona działa niezależnie od tego, co klient zwróci w quality.</div>
+  <div class="note">Narzędzia profesji (Skinning Knife 7005, Mining Pick 2901, wędki 6256/6365/6367, młotek 5956, klucz 6219, rózgi 6218/6339/11130/11145) są zawsze KEEP. Wiersze reagent/equippable symulują „zgłoszone jako szare” przypadki brzegowe — ochrona działa niezależnie od tego, co klient zwróci w quality.</div>
 </div>
 
 <h2>D. Ustawienia: pozycja suwaka w trzech addonach</h2>
@@ -169,10 +169,11 @@
   });
 
   // --- C: junk-sell (1:1 z Engine:IsJunkSellable) ---
-  const TOOLS = new Set([6158,2739,6256,6365,19022,19972]);
+  const TOOLS = new Set([7005,2901,6256,6365,6367,5956,6219,6218,6339,11130,11145]);
   const JUNK = [
     {name:'Broken Fang', id:884, price:3,  why:''},
-    {name:'Skinning Knife', id:6158, price:12, why:'narzędzie (6158)'},
+    {name:'Skinning Knife', id:7005, price:12, why:'narzędzie (7005)'},
+    {name:'Mining Pick', id:2901, price:25, why:'narzędzie (2901)'},
     {name:'Fishing Pole', id:6256, price:25, why:'narzędzie (6256)'},
     {name:'Leinenstoff (reagent, grey-reported)', id:2589, price:12, prof:true, why:'reagent/profesja'},
     {name:'Rusty Dagger (equippable, grey-reported)', id:35, price:40, equip:true, why:'equippable'},

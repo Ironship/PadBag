@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.21
+
+- **Corrected Profession-Tool Junk Protection**:
+  - The hardcoded tool ID list was wrong: it contained unknown/misc IDs (including non-tool objects) and omitted the actual classic Skinning Knife (7005). It now covers verified Classic profession tools: Skinning Knife 7005, Mining Pick 2901, Fishing Pole 6256, Strong Fishing Pole 6365, Big Iron Fishing Pole 6367, Blacksmith Hammer 5956, Arclight Spanner 6219 and Runed Copper/Silver/Golden/Truesilver Rods (6218/6339/11130/11145). Also excluded old Reagent class (classID 5) under "Never sell profession items".
+- **Transparent Theme: More Robust NineSlice Handling**:
+  - The window/pane NineSlice frame is now located recursively (children up to 3 levels deep, not only direct children/properties); non-classic themes hide the center fill of panes while keeping borders, with the whole-NineSlice fallback limited to Transparent.
+
 ## 0.1.20
 
 - **Panel Opacity Slider & Classification Audit Fixes**:

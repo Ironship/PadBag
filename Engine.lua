@@ -48,10 +48,14 @@ local function classifyItem(classID, subClassID, quality, isQuest, hasNoValue, i
 end
 
 -- Profession tools that must never be treated as junk, even on clients that
--- report them as Poor/grey: Skinning Knife, Mining Pick, fishing poles.
+-- report them as Poor/grey. Verified Classic item IDs:
+-- Skinning Knife 7005, Mining Pick 2901, Fishing Pole 6256, Strong Fishing
+-- Pole 6365, Big Iron Fishing Pole 6367, Blacksmith Hammer 5956,
+-- Arclight Spanner 6219, Runed Copper/Silver/Golden/Truesilver Rods.
 local TOOL_ITEM_IDS = {
-  [6158] = true, [2739] = true, [6256] = true, [6365] = true,
-  [19022] = true, [19972] = true,
+  [7005] = true, [2901] = true, [6256] = true, [6365] = true, [6367] = true,
+  [5956] = true, [6219] = true, [6218] = true, [6339] = true,
+  [11130] = true, [11145] = true,
 }
 
 -- A grey item is only junk-SELLABLE when it passes the user's junk rules:
@@ -69,7 +73,7 @@ function Engine:IsJunkSellable(rec)
     end
     if db.junkExcludeProfessions ~= false
         and (rec.isCraftingReagent == true or rec.category == "trade"
-          or rec.classID == 7 or rec.classID == 3 or rec.classID == 9) then
+          or rec.classID == 7 or rec.classID == 5 or rec.classID == 3 or rec.classID == 9) then
       return false
     end
     local cap = tonumber(db.junkMaxValue) or 0
