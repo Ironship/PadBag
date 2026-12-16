@@ -1,9 +1,14 @@
 # Changelog
 
+## 0.1.12
+
+- **Mouse Cursor Reflects the Primary Action**:
+  - In mouse & keyboard mode, hovering a bag item now changes the actual mouse cursor to match what Right-Click will do (`BUY_CURSOR` coin-purse at merchants, `ATTACK_CURSOR` for poisons/oils/lures applied to your weapon, `MAIL_CURSOR` for mail attachments, centered food/gear/box icons for Eat/Equip/Deposit, `INTERACT_CURSOR` for other usable items) instead of painting a badge over the item icon. The cursor resets on mouse-leave, panel close, and while dragging an item. Gamepad mode keeps the slot badge + inspector icon, since there is no cursor to change.
+
 ## 0.1.11
 
 - **Primary-Action Icon & Verb on Hover/Select**:
-  - Hovering (or gamepad-selecting) a bag item now signals exactly what Right-Click / `[X]` will do: at a merchant the inspector swaps to a coin icon with a gold border (**Sell**), at a bank/mailbox/trade it shows Deposit/Attach/Trade, food & drink shows **Eat / Drink**, poisons/oils/sharpening stones/fishing lures show a sword (**Apply to Weapon**), equippable gear shows **Equip**, and other usable items (potions, hearthstones, toys, usable quest items) show **Use**. The hovered slot gets a matching corner badge, and the verb is appended to the inspector meta line in gold.
+  - Hovering (or gamepad-selecting) a bag item now signals exactly what Right-Click / `[X]` will do: at a merchant the inspector swaps to a coin icon with a gold border (**Sell**), at a bank/mailbox/trade it shows Deposit/Attach/Trade, food & drink shows **Eat / Drink**, poisons/oils/sharpening stones/fishing lures show a sword (**Apply to Weapon**), equippable gear shows **Equip**, and other usable items (potions, hearthstones, toys, usable quest items) show **Use**. In gamepad mode the selected slot also gets a matching corner badge, and the verb is appended to the inspector meta line in gold.
 - **Visual Themes (Settings → Theme)**:
   - Added four live-switchable themes shared across the Pad suite: **Classic** (parchment, default), **Modern** (flat dark slate), **Transparent** (semi-transparent dark glass), and **Midnight** (deep navy/violet). Theme changes repaint panes, rows, slots, bars and section ink instantly — no `/reload` needed.
 

@@ -1120,6 +1120,20 @@ function Panel:UpdateInspector(rec)
   return action
 end
 
+-- Mouse-cursor affordance for the primary bag action (MKB mode): hovering a
+-- sellable item at a merchant switches the OS cursor to BUY_CURSOR, poison/
+-- lure items to ATTACK_CURSOR, mail to MAIL_CURSOR, and food/equip to their
+-- item icons (centered crosshair textures). nil resets to the default cursor.
+-- In gamepad mode there is no cursor to change, so the slot badge is used.
+function Panel:SetActionCursor(action)
+  local cursor = (type(action) == "table" and action.cursor) or nil
+  if self._actionCursor == cursor then return end
+  self._actionCursor = cursor
+  if type(SetCursor) == "function" then
+    pcall(SetCursor, cursor)
+  end
+end
+
 local function registerSpecialFrame(name)
   if type(_G.UISpecialFrames) ~= "table" or type(name) ~= "string" or name == "" then return end
   for _, existing in ipairs(_G.UISpecialFrames) do
@@ -1539,13 +1553,21 @@ local function buildBagsHero(heroPane, topBar)
 
   local function onSlotEnter(selfBtn)
     local action = Panel:UpdateInspector(selfBtn.pbRec)
+    local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
     if type(selfBtn.pbActionBadge) == "table" then
-      if action and action.icon then
+      if padLike and action and action.icon then
+        -- Gamepad has no mouse cursor: badge on the selected slot instead.
         selfBtn.pbActionBadge:SetTexture(action.icon)
         selfBtn.pbActionBadge:Show()
       else
         selfBtn.pbActionBadge:Hide()
       end
+    end
+    if not padLike then
+      -- Mouse mode: change the actual cursor (unless dragging an item, where
+      -- the game already draws the held item on the cursor).
+      local dragging = type(CursorHasItem) == "function" and CursorHasItem()
+      Panel:SetActionCursor(dragging and nil or action)
     end
     if GameTooltip and selfBtn.pbHasItem and selfBtn.pbBag ~= nil and selfBtn.pbSlot ~= nil then
       GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
@@ -1557,6 +1579,9 @@ local function buildBagsHero(heroPane, topBar)
   local function onSlotLeave(selfBtn)
     if type(selfBtn) == "table" and type(selfBtn.pbActionBadge) == "table" then
       selfBtn.pbActionBadge:Hide()
+    end
+    if not (ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()) then
+      Panel:SetActionCursor(nil)
     end
     if GameTooltip then GameTooltip:Hide() end
   end
@@ -4276,6 +4301,7 @@ end
 
 function Panel:Hide()
   self.pendingHideAfterCombat = false
+  if self.SetActionCursor then self:SetActionCursor(nil) end
   self:CloseItemMenu()
   if self.frame and self.frame:IsShown() then
     pcall(self.frame.Hide, self.frame)

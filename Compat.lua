@@ -1064,40 +1064,40 @@ function Compat.GetPrimaryBagAction(rec)
   -- 1. Interaction-context verbs (mirror Engine:ContextTransfer).
   local ctx = Compat.GetInteractionContext()
   if ctx == "merchant" and (tonumber(rec.sellPrice) or 0) > 0 and not rec.hasNoValue then
-    return { kind = "sell", icon = PRIMARY_ACTION_ICONS.sell, labelKey = "menuSell", swap = true }
+    return { kind = "sell", icon = PRIMARY_ACTION_ICONS.sell, labelKey = "menuSell", swap = true, cursor = "BUY_CURSOR" }
   end
   if ctx == "bank" then
-    return { kind = "deposit", icon = PRIMARY_ACTION_ICONS.deposit, labelKey = "menuDeposit", swap = true }
+    return { kind = "deposit", icon = PRIMARY_ACTION_ICONS.deposit, labelKey = "menuDeposit", swap = true, cursor = "Interface/Icons/INV_Box_01.crosshair" }
   end
   if ctx == "mail" then
-    return { kind = "attach", icon = PRIMARY_ACTION_ICONS.attach, labelKey = "menuAttach", swap = true }
+    return { kind = "attach", icon = PRIMARY_ACTION_ICONS.attach, labelKey = "menuAttach", swap = true, cursor = "MAIL_CURSOR" }
   end
   if ctx == "trade" then
-    return { kind = "trade", icon = PRIMARY_ACTION_ICONS.trade, labelKey = "menuTrade", swap = true }
+    return { kind = "trade", icon = PRIMARY_ACTION_ICONS.trade, labelKey = "menuTrade", swap = true, cursor = "INTERACT_CURSOR" }
   end
 
   -- 2. Poisons / oils / stones / fishing lures apply to your weapon.
   if isWeaponApplyItem(rec) then
-    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true }
+    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
   end
 
   -- 3. Equippable gear, weapons and bags.
   if isItemEquippable(rec) then
-    return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true }
+    return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true, cursor = "Interface/Icons/INV_Misc_Gear_01.crosshair" }
   end
 
   -- 4. Food & Drink consumables are eaten/drunk on use.
   local cid = tonumber(rec.classID)
   local scid = tonumber(rec.subClassID) or 0
   if (cid == 0 or cid == 15) and scid == 4 then
-    return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true }
+    return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
   end
 
   -- 5. Anything else usable (potions, bandages, hearthstones, toys, pets,
   --    quest items with an on-use effect, ...). Keep the item's own icon in
   --    the inspector; the slot badge + verb text carry the signal.
   if isItemUsable(rec.link or rec.itemID) then
-    return { kind = "use", icon = PRIMARY_ACTION_ICONS.use, labelKey = "actUseItem", swap = false }
+    return { kind = "use", icon = PRIMARY_ACTION_ICONS.use, labelKey = "actUseItem", swap = false, cursor = "INTERACT_CURSOR" }
   end
   return nil
 end
