@@ -988,6 +988,8 @@ local PRIMARY_ACTION_ICONS = {
   read = "Interface\\Icons\\INV_Misc_Book_09",
   learn = "Interface\\Icons\\INV_Misc_Book_09",
   open = "Interface\\Icons\\INV_Box_01",
+  scroll = "Interface\\Icons\\INV_Misc_Scroll_03",
+  potion = "Interface\\Icons\\INV_Potion_54",
 }
 
 -- Well-known weapon-applied consumables whose subclass is not always
@@ -1086,18 +1088,26 @@ local function isItemEquippable(rec)
   return false
 end
 
-local function isWeaponApplyItem(rec)
+-- Strong weapon-apply signals: known item IDs and subclass 5
+-- "Item Enhancements" (poisons, oils, sharpening stones, fishing lures).
+local function isWeaponApplyStrongItem(rec)
   local id = tonumber(rec.itemID)
   if id and WEAPON_APPLY_ITEM_IDS[id] then return true end
   local cid = tonumber(rec.classID)
   local scid = tonumber(rec.subClassID) or 0
-  -- Consumable class (0 legacy / 15 retail misc numbering guard) +
-  -- subclass 5 "Item Enhancements": poisons, oils, sharpening stones, lures.
   if (cid == 0 or cid == 15) and scid == 5 then return true end
-  -- Fallback for other consumable subclasses: scan the tooltip Use line for
-  -- weapon/fishing-pole wording in the client's own language.
+  return false
+end
+
+-- Weak fallback: scan the tooltip Use line for weapon/fishing-pole wording
+-- in the client's own language. Only consulted AFTER the explicit consumable
+-- subcategories (food/scrolls/potions) so those can never be misread as
+-- weapon applications from incidental tooltip wording.
+local function isWeaponApplyByTooltip(rec)
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID) or 0
   if (cid == 0 or cid == 15) and rec.bag ~= nil and rec.slot ~= nil
-      and scid ~= 1 and scid ~= 2 and scid ~= 4 and scid ~= 6 then
+      and scid ~= 1 and scid ~= 2 and scid ~= 3 and scid ~= 4 and scid ~= 6 then
     local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
     for _, row in ipairs(lines) do
       local text = Compat.LowerUTF8((row.lt or "") .. " " .. (row.rt or ""))
@@ -1129,47 +1139,66 @@ function Compat.GetPrimaryBagAction(rec)
     return { kind = "trade", icon = PRIMARY_ACTION_ICONS.trade, labelKey = "menuTrade", swap = true, cursor = "INTERACT_CURSOR" }
   end
 
-  -- 2. Poisons / oils / stones / fishing lures apply to your weapon.
-  if isWeaponApplyItem(rec) then
-    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
-  end
+  local cid = tonumber(rec.classID)
+  local scid = tonumber(rec.subClassID) or 0
+  local isConsumable = (cid == 0 or cid == 15)
 
-  -- 3. Equippable gear, weapons and bags.
+  -- 2. Equippable gear, weapons and bags.
   if isItemEquippable(rec) then
     return { kind = "equip", icon = PRIMARY_ACTION_ICONS.equip, labelKey = "actEquip", swap = true, cursor = "Interface/Icons/INV_Misc_Gear_01.crosshair" }
   end
 
-  local cid = tonumber(rec.classID)
-  local scid = tonumber(rec.subClassID) or 0
-
-  -- 4. Readable books/letters are read on use.
+  -- 3. Readable books/letters are read on use.
   if rec.readable then
     return { kind = "read", icon = PRIMARY_ACTION_ICONS.read, labelKey = "actRead", swap = false, cursor = "INTERACT_CURSOR" }
   end
 
-  -- 5. Recipes/plans/patterns (class 9) are learned on use.
+  -- 4. Recipes/plans/patterns (class 9) are learned on use.
   if cid == 9 and isUsableOrUseLine(rec, true) then
     return { kind = "learn", icon = PRIMARY_ACTION_ICONS.learn, labelKey = "actLearn", swap = false, cursor = "INTERACT_CURSOR" }
   end
 
-  -- 6. Non-equippable containers (lockboxes, crates) are opened on use.
+  -- 5. Non-equippable containers (lockboxes, crates) are opened on use.
   --    Equippable bags already returned as Equip above.
   if cid == 1 then
     return { kind = "open", icon = PRIMARY_ACTION_ICONS.open, labelKey = "actOpen", swap = true, cursor = "INTERACT_CURSOR" }
   end
 
-  -- 7. Food & Drink consumables are eaten/drunk on use — but only when the
+  -- 6. Food & Drink consumables are eaten/drunk on use — but only when the
   --    item actually has a Use effect (raw cooking ingredients have none).
-  if (cid == 0 or cid == 15) and scid == 4 and isUsableOrUseLine(rec, true) then
+  --    Checked before weapon-apply so food can never show the sword cursor.
+  if isConsumable and scid == 4 and isUsableOrUseLine(rec, true) then
     return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
   end
 
-  -- 8. Anything else usable (potions, flasks, bandages, explosives, scrolls,
-  --    keys, hearthstones, toys, pets, mounts, usable quest items, ...).
-  --    Keep the item's own icon in the inspector; the slot badge + verb (and
-  --    the interact cursor in MKB mode) carry the signal. The tooltip
-  --    Use-line fallback is limited to the classes that can plausibly be
-  --    used, so reagent/trade-goods hovers stay cheap and badge-free.
+  -- 7. Scrolls get a parchment icon (badge in gamepad mode, centered scroll
+  --    texture as the mouse cursor in MKB mode).
+  if isConsumable and scid == 3 and isUsableOrUseLine(rec, true) then
+    return { kind = "scroll", icon = PRIMARY_ACTION_ICONS.scroll, labelKey = "actUseItem", swap = false, cursor = "Interface/Icons/INV_Misc_Scroll_03.crosshair" }
+  end
+
+  -- 8. Poisons / oils / stones / fishing lures apply to your weapon
+  --    (strong signals: known item IDs + Item Enhancements subclass).
+  if isWeaponApplyStrongItem(rec) then
+    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
+  end
+
+  -- 9. Potions, flasks and elixirs get a bottle icon/cursor.
+  if isConsumable and (scid == 1 or scid == 2) and isUsableOrUseLine(rec, true) then
+    return { kind = "potion", icon = PRIMARY_ACTION_ICONS.potion, labelKey = "actUseItem", swap = false, cursor = "Interface/Icons/INV_Potion_54.crosshair" }
+  end
+
+  -- 10. Weak weapon-apply fallback from the tooltip text (unknown subclasses).
+  if isWeaponApplyByTooltip(rec) then
+    return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
+  end
+
+  -- 11. Anything else usable (bandages, explosives, keys, hearthstones,
+  --     toys, pets, mounts, usable quest items, ...). Keep the item's own
+  --     icon in the inspector; the slot badge + verb (and the interact
+  --     cursor in MKB mode) carry the signal. The tooltip Use-line fallback
+  --     is limited to plausibly-usable classes so reagent/trade-goods
+  --     hovers stay cheap and badge-free.
   local allowScan = (cid == 0 or cid == 9 or cid == 12 or cid == 15 or cid == nil or cid == -1
     or rec.category == "consumable" or rec.category == "misc" or rec.category == "quest")
   if isUsableOrUseLine(rec, allowScan) then

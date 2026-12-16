@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.15
+
+- **Scroll & Potion Icons, Food Sword Fix**:
+  - Scrolls (consumable subclass 3) now show a parchment scroll icon (centered scroll cursor texture in MKB mode, scroll badge in gamepad mode) instead of having no icon.
+  - Potions, flasks and elixirs (subclasses 1–2) now show a bottle icon/cursor (`INV_Potion_54`) instead of the generic interact cursor/gear badge.
+  - Consumable subcategory checks (food/scrolls) now run before the weapon-apply tooltip fallback, so food can no longer be misread as a weapon application and show the sword cursor; the tooltip scan is now only a late fallback for unknown subclasses.
+
 ## 0.1.14
 
 - **Broader Primary-Action Coverage**:
