@@ -491,6 +491,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "CURSOR_CHANGED" then
+    if ns.Panel and ns.Panel.OnCursorChanged and ns.Panel:OnCursorChanged(arg1) then
+      return
+    end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
       if ns.Panel.RefreshCursorUI then
         ns.Panel:RefreshCursorUI()
@@ -766,6 +769,8 @@ SlashCmdList.PADBAG = function(msg)
     if ns.Gamepad and ns.Gamepad.DebugPrint then ns.Gamepad:DebugPrint() end
   elseif cmd == "ak" or cmd == "known" then
     if ns.Compat and ns.Compat.DebugPrintKnown then ns.Compat.DebugPrintKnown() end
+  elseif cmd == "cursor" then
+    if ns.Panel and ns.Panel.DebugPrintCursor then ns.Panel:DebugPrintCursor() end
   else
     ns.Print(ns.L("chatHelp"))
   end

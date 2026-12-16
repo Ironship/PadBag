@@ -1147,12 +1147,25 @@ local function isCursorBusy()
     or (type(CursorHasMacro) == "function" and CursorHasMacro())
 end
 
-local function resetNativeCursor()
+local function resetNativeCursor(panel)
+  if panel then panel._settingCustomCursor = true end
   if type(ResetCursor) == "function" then
     pcall(ResetCursor)
   elseif type(SetCursor) == "function" then
     pcall(SetCursor, nil)
   end
+  if panel then panel._settingCustomCursor = false end
+end
+
+local function trySetCustomCursor(panel, path)
+  if type(SetCursor) ~= "function" or type(path) ~= "string" or path == "" then return false end
+  panel._settingCustomCursor = true
+  panel._cursorChangedAccepted = false
+  local ok, res = pcall(SetCursor, path)
+  panel._settingCustomCursor = false
+  local accepted = ok and (res == true or res == 1 or panel._cursorChangedAccepted == true)
+  panel._lastCustomCursorOk = accepted
+  return accepted
 end
 
 local function positionCursorBadge(badge)
@@ -1161,27 +1174,27 @@ local function positionCursorBadge(badge)
   local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
   if scale <= 0 then scale = 1 end
   badge:ClearAllPoints()
-  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 16, (cy / scale) - 16)
+  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 12, (cy / scale) - 12)
 end
 
+-- Borderless transparent cutout follower used only when the WoW client refuses
+-- custom 32x32 BLP cursor paths in SetCursor and no built-in token fits.
 local function ensureActionCursorBadge(panel)
   local badge = panel._cursorBadge
   if type(badge) == "table" then return badge end
-  local okB, f = pcall(CreateFrame, "Frame", nil, UIParent, "BackdropTemplate")
-  if not okB or type(f) ~= "table" then f = CreateFrame("Frame", nil, UIParent) end
-  f:SetSize(22, 22)
+  local f = CreateFrame("Frame", nil, UIParent)
+  f:SetSize(28, 28)
   f:SetFrameStrata("TOOLTIP")
   f:SetFrameLevel(100)
   f:EnableMouse(false)
-  if type(f.SetBackdrop) == "function" then
-    f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
-    f:SetBackdropColor(0.05, 0.05, 0.07, 0.92)
-    f:SetBackdropBorderColor(0.95, 0.78, 0.24, 0.98)
-  end
+  f.shadow = f:CreateTexture(nil, "BORDER")
+  f.shadow:SetPoint("TOPLEFT", 1.5, -1.5)
+  f.shadow:SetPoint("BOTTOMRIGHT", 1.5, -1.5)
+  f.shadow:SetTexCoord(0, 1, 0, 1)
+  f.shadow:SetVertexColor(0, 0, 0, 0.55)
   f.icon = f:CreateTexture(nil, "ARTWORK")
-  f.icon:SetPoint("TOPLEFT", 2, -2)
-  f.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-  f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+  f.icon:SetAllPoints()
+  f.icon:SetTexCoord(0, 1, 0, 1)
   f:Hide()
   panel._cursorBadge = f
   return f
@@ -1195,11 +1208,31 @@ local function hideActionCursorBadge(panel)
   end
 end
 
--- Mouse-cursor affordance for the primary bag action (MKB mode): uses native
--- WoW cursor tokens when Blizzard provides one (BUY_CURSOR, MAIL_CURSOR,
--- ATTACK_CURSOR, INTERACT_CURSOR), and a crisp 22x22 cursor-following badge
--- for everything else (food, potion, scroll, lure, equip, read, learn, open,
--- deposit, trade). In gamepad mode there is no cursor, so the slot badge runs.
+function Panel:OnCursorChanged(isDefault)
+  if self._settingCustomCursor then
+    if isDefault == false then self._cursorChangedAccepted = true end
+    return true
+  end
+  return false
+end
+
+function Panel:DebugPrintCursor()
+  local probe = "Interface\\AddOns\\PadBag\\Media\\Cursors\\food.blp"
+  local accepted = trySetCustomCursor(self, probe)
+  resetNativeCursor(self)
+  local hw = "n/a"
+  if type(GetCVar) == "function" then
+    local okH, v = pcall(GetCVar, "HardwareCursor")
+    if okH and v ~= nil then hw = v end
+  end
+  ns.Print(string.format("Cursor: custom 32x32 BLP accepted=%s, HardwareCursor=%s", tostring(accepted), tostring(hw)))
+end
+
+-- Mouse-cursor affordance for the primary bag action (MKB mode): first attempts
+-- true native cursor replacement via SetCursor(Media\Cursors\<key>.blp) using
+-- our 32x32 uncompressed BLP2 cutouts. If the client refuses custom addon paths,
+-- falls back to Blizzard's native cursorToken when one exists (BUY/MAIL/ATTACK/
+-- INTERACT) or a borderless 28x28 transparent cutout follower.
 function Panel:SetActionCursor(action, ownerSlot)
   if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
   local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
@@ -1210,29 +1243,46 @@ function Panel:SetActionCursor(action, ownerSlot)
   if type(action) ~= "table" or blocked then
     if self._actionCursor ~= nil then
       self._actionCursor = nil
-      resetNativeCursor()
+      resetNativeCursor(self)
     end
     hideActionCursorBadge(self)
     return
   end
 
+  -- 1. Prefer replacing the real cursor with our 32x32 cutout BLP2.
+  if type(action.cursorPath) == "string" and action.cursorPath ~= "" then
+    if self._actionCursor == action.cursorPath then
+      hideActionCursorBadge(self)
+      return
+    end
+    if trySetCustomCursor(self, action.cursorPath) then
+      self._actionCursor = action.cursorPath
+      hideActionCursorBadge(self)
+      return
+    end
+  end
+
+  -- 2. Fallback when client blocks custom SetCursor paths: native token if available.
   if type(action.cursorToken) == "string" and action.cursorToken ~= "" then
     hideActionCursorBadge(self)
     if self._actionCursor ~= action.cursorToken then
       self._actionCursor = action.cursorToken
+      self._settingCustomCursor = true
       if type(SetCursor) == "function" then pcall(SetCursor, action.cursorToken) end
+      self._settingCustomCursor = false
     end
     return
   end
 
+  -- 3. Borderless transparent cutout icon following the cursor.
   if self._actionCursor ~= nil then
     self._actionCursor = nil
-    resetNativeCursor()
   end
-
+  resetNativeCursor(self)
   if type(action.icon) == "string" and action.icon ~= "" then
     local badge = ensureActionCursorBadge(self)
     if self._cursorBadgeIcon ~= action.icon then
+      badge.shadow:SetTexture(action.icon)
       badge.icon:SetTexture(action.icon)
       self._cursorBadgeIcon = action.icon
     end
@@ -1862,9 +1912,9 @@ local function buildBagsHero(heroPane, topBar)
     -- Primary-action badge (sell coin / weapon / food / equip / use), shown
     -- only while the slot is hovered or gamepad-selected.
     s.pbActionBadge = skin:CreateTexture(nil, "OVERLAY")
-    s.pbActionBadge:SetSize(16, 16)
-    s.pbActionBadge:SetPoint("BOTTOMLEFT", 1, 1)
-    s.pbActionBadge:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    s.pbActionBadge:SetSize(18, 18)
+    s.pbActionBadge:SetPoint("BOTTOMLEFT", 0, 0)
+    s.pbActionBadge:SetTexCoord(0, 1, 0, 1)
     s.pbActionBadge:Hide()
 
     -- Dedicated non-interactive overlay host above pbSkin for external item badges (e.g. DoesItDie Plus / UsefulPlatesAndTooltips)

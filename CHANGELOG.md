@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.23
+
+- **Transparent Cutout Action Icons & Native Cursor Replacement**:
+  - Replaced square Blizzard action badges with 18 clean, background-free 64×64 transparent cutout icons (`Media/Actions/*.tga`, curated from QuestieNoBG) and matching 32×32 uncompressed BLP2 cursors (`Media/Cursors/*.blp`): gold coins (Sell), banker sacks (Deposit), envelope (Attach), pouch (Trade), sword (Apply oil/stone), green poison vial (Poison), hook & worm lure (Fishing lure), bread (Food), steaming cup (Drink), red flask (Potion), parchment scroll & quill (Scroll), armor pauldrons / crossed axes / leather bag (Equip), spellbook (Read), crafting tome (Learn), treasure chest (Open), and golden gear (Use).
+  - MKB hover now tries true cursor replacement via `SetCursor("Interface\\AddOns\\PadBag\\Media\\Cursors\\<kind>.blp")` first (verifying acceptance via return value or `CURSOR_CHANGED`). When a client blocks custom addon cursor paths, it falls back cleanly to Blizzard's native cursor token or a borderless 28×28 transparent cutout with a soft drop shadow (no dark box or gold frame).
+  - Separated Drinks from Food (mana-restoring consumables show the drink cup), Poisons from Weapon Oils/Stones (green poison vial), and Equippable Weapons/Bags from Armor; added `/pbag cursor` diagnostic.
+
 ## 0.1.22
 
 - **Themes & Transparent Chrome Rework**:

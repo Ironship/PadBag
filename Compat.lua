@@ -982,28 +982,35 @@ end
 -- (equip, read, learn, open, consumable kinds via Enum.ItemConsumableSubclass,
 -- weapon/lure apply, or plain use).
 --
--- Returns { kind, icon, labelKey, cursorToken } or nil.
--- `cursorToken` is ONLY set for built-in WoW SetCursor tokens
--- (BUY_CURSOR, MAIL_CURSOR, ATTACK_CURSOR, INTERACT_CURSOR); actions without
--- a native OS cursor omit `cursorToken` so Panel displays a crisp cursor-
--- following 22x22 icon badge (WoW ignores arbitrary SetCursor icon paths).
+-- Returns { kind, icon, cursorPath, labelKey, cursorToken } or nil.
+-- `icon` points to a 64x64 transparent cutout TGA in Media\Actions\;
+-- `cursorPath` points to the matching 32x32 uncompressed BLP2 in Media\Cursors\
+-- so Panel can replace the mouse cursor directly via SetCursor when supported,
+-- falling back cleanly to `cursorToken` or a borderless cutout cursor follower.
 ------------------------------------------------------------------------
 
+local ACTION_ART_BASE = "Interface\\AddOns\\PadBag\\Media\\Actions\\"
+local CURSOR_ART_BASE = "Interface\\AddOns\\PadBag\\Media\\Cursors\\"
+
 local PRIMARY_ACTION_ICONS = {
-  sell    = "Interface\\Icons\\INV_Misc_Coin_02",
-  deposit = "Interface\\Icons\\INV_Box_01",
-  attach  = "Interface\\Icons\\INV_Letter_15",
-  trade   = "Interface\\Icons\\INV_Misc_Bag_08",
-  apply   = "Interface\\Icons\\INV_Sword_04",
-  lure    = "Interface\\Icons\\Trade_Fishing",
-  food    = "Interface\\Icons\\INV_Misc_Food_15",
-  potion  = "Interface\\Icons\\INV_Potion_54",
-  scroll  = "Interface\\Icons\\INV_Scroll_03",
-  equip   = "Interface\\Icons\\INV_Chest_Chain_05",
-  read    = "Interface\\Icons\\INV_Misc_Book_09",
-  learn   = "Interface\\Icons\\INV_Scroll_06",
-  open    = "Interface\\Icons\\INV_Box_02",
-  use     = "Interface\\Icons\\INV_Misc_Gear_01",
+  sell         = ACTION_ART_BASE .. "sell.tga",
+  deposit      = ACTION_ART_BASE .. "deposit.tga",
+  attach       = ACTION_ART_BASE .. "attach.tga",
+  trade        = ACTION_ART_BASE .. "trade.tga",
+  apply        = ACTION_ART_BASE .. "apply.tga",
+  poison       = ACTION_ART_BASE .. "poison.tga",
+  lure         = ACTION_ART_BASE .. "lure.tga",
+  food         = ACTION_ART_BASE .. "food.tga",
+  drink        = ACTION_ART_BASE .. "drink.tga",
+  potion       = ACTION_ART_BASE .. "potion.tga",
+  scroll       = ACTION_ART_BASE .. "scroll.tga",
+  equip        = ACTION_ART_BASE .. "equip.tga",
+  equip_weapon = ACTION_ART_BASE .. "equip_weapon.tga",
+  equip_bag    = ACTION_ART_BASE .. "equip_bag.tga",
+  read         = ACTION_ART_BASE .. "read.tga",
+  learn        = ACTION_ART_BASE .. "learn.tga",
+  open         = ACTION_ART_BASE .. "open.tga",
+  use          = ACTION_ART_BASE .. "use.tga",
 }
 
 -- Verified Classic/Forever fishing lures & weapon oils (oils/poisons/stones
@@ -1060,6 +1067,19 @@ local WEAPON_USE_PATTERNS = {
   "broń", "broni", "votre arme", "une arme", "arme tranchante", "arme contondante",
   "tu arma", "un arma", "sua arma", "la tua arma", "un'arma",
   "оружи", "наносит яд", "무기", "武器",
+}
+
+local POISON_PATTERNS = {
+  "poison", "trucizn", "veneno", "veleno", "яд", "독", "毒",
+}
+
+local MANA_USE_PATTERNS = {
+  "mana", "мана", "маны", "마나", "法力",
+}
+
+local HEALTH_USE_PATTERNS = {
+  "health", "gesundheit", "zdrowi", "points de vie", "vie ", "salud", "saúde",
+  "salute", "здоровь", "생명력", "生命",
 }
 
 local USE_LINE_PREFIXES = {
@@ -1129,11 +1149,11 @@ local function containsAny(low, patterns)
 end
 
 -- Scans tooltip lines 2..N once per cached link/itemID and returns
--- { hasUse, hasOpen, useWeapon, useLure }. Never matches line 1 (item name)
--- or incidental flavor text outside the anchored Use: line.
+-- { hasUse, hasOpen, useWeapon, useLure, usePoison, useMana, useHealth }.
+-- Never matches line 1 (item name) or incidental flavor text outside the anchored Use: line.
 local function getTooltipActionFlags(rec)
   if not rec or rec.bag == nil or rec.slot == nil then
-    return { hasUse = false, hasOpen = false, useWeapon = false, useLure = false }
+    return { hasUse = false, hasOpen = false, useWeapon = false, useLure = false, usePoison = false, useMana = false, useHealth = false }
   end
   local cacheKey = rec.link or rec.itemID
   if cacheKey and actionScanCache[cacheKey] then
@@ -1142,7 +1162,8 @@ local function getTooltipActionFlags(rec)
   local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
   local nativeUse = type(_G.ITEM_SPELL_TRIGGER_ONUSE) == "string" and Compat.LowerUTF8(_G.ITEM_SPELL_TRIGGER_ONUSE) or nil
   local nativeOpen = type(_G.ITEM_OPENABLE) == "string" and Compat.LowerUTF8(_G.ITEM_OPENABLE) or nil
-  local flags = { hasUse = false, hasOpen = false, useWeapon = false, useLure = false }
+  local isDE = type(GetLocale) == "function" and GetLocale() == "deDE"
+  local flags = { hasUse = false, hasOpen = false, useWeapon = false, useLure = false, usePoison = false, useMana = false, useHealth = false }
   for i = 2, #lines do
     local raw = stripColor(lines[i].lt or "")
     local low = Compat.LowerUTF8(raw:match("^%s*(.-)%s*$") or "")
@@ -1157,6 +1178,11 @@ local function getTooltipActionFlags(rec)
         elseif containsAny(low, WEAPON_USE_PATTERNS) then
           flags.useWeapon = true
         end
+        if containsAny(low, POISON_PATTERNS) or (isDE and low:find("gift", 1, true)) then
+          flags.usePoison = true
+        end
+        if containsAny(low, MANA_USE_PATTERNS) then flags.useMana = true end
+        if containsAny(low, HEALTH_USE_PATTERNS) then flags.useHealth = true end
       end
     end
   end
@@ -1236,10 +1262,29 @@ local function consumableSubclassKind(rec)
   return nil
 end
 
-local function makeAction(kind, labelKey, cursorToken)
+local WEAPON_EQUIP_LOCS = {
+  ["INVTYPE_WEAPON"] = true, ["INVTYPE_2HWEAPON"] = true,
+  ["INVTYPE_WEAPONMAINHAND"] = true, ["INVTYPE_WEAPONOFFHAND"] = true,
+  ["INVTYPE_RANGED"] = true, ["INVTYPE_RANGEDRIGHT"] = true,
+  ["INVTYPE_THROWN"] = true, ["INVTYPE_PROFESSION_TOOL"] = true,
+}
+
+local function isPoisonAction(rec, f)
+  if f and f.usePoison then return true end
+  if subtypeHas(rec, POISON_PATTERNS) then return true end
+  if type(GetLocale) == "function" and GetLocale() == "deDE" and subtypeHas(rec, { "gift" }) then
+    return true
+  end
+  return false
+end
+
+local function makeAction(kind, labelKey, cursorToken, artKey)
+  local key = artKey or kind
+  if not PRIMARY_ACTION_ICONS[key] then key = "use" end
   return {
     kind = kind,
-    icon = PRIMARY_ACTION_ICONS[kind] or PRIMARY_ACTION_ICONS.use,
+    icon = PRIMARY_ACTION_ICONS[key],
+    cursorPath = CURSOR_ART_BASE .. key .. ".blp",
     labelKey = labelKey,
     cursorToken = cursorToken,
   }
@@ -1283,7 +1328,13 @@ function Compat.GetPrimaryBagAction(rec)
 
   -- 2. Equippable gear, weapons, bags and profession tools.
   if Compat.IsEquippableItem(rec) then
-    return makeAction("equip", "actEquip", nil)
+    local artKey = "equip"
+    if cid == 1 or rec.equipLoc == "INVTYPE_BAG" or rec.equipLoc == "INVTYPE_QUIVER" then
+      artKey = "equip_bag"
+    elseif cid == 2 or (type(rec.equipLoc) == "string" and WEAPON_EQUIP_LOCS[rec.equipLoc]) then
+      artKey = "equip_weapon"
+    end
+    return makeAction("equip", "actEquip", nil, artKey)
   end
 
   -- 3. Readable books/letters.
@@ -1321,7 +1372,10 @@ function Compat.GetPrimaryBagAction(rec)
   if cid == 8 then
     local f = flags()
     if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
-    if usableFast or f.hasUse then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+    if usableFast or f.hasUse then
+      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
+      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+    end
   end
 
   -- 8. Consumables (strictly class 0 — NEVER class 15 Miscellaneous, so
@@ -1331,16 +1385,24 @@ function Compat.GetPrimaryBagAction(rec)
     if ck == "enhance" then
       local f = flags()
       if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
+      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
       return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
     end
     if usableFast or flags().hasUse then
       if ck == "scroll" then return makeAction("scroll", "actUseItem", nil) end
-      if ck == "food" then return makeAction("food", "actEatDrink", nil) end
+      if ck == "food" then
+        local f = flags()
+        local fKind = (f.useMana and not f.useHealth) and "drink" or "food"
+        return makeAction(fKind, "actEatDrink", nil)
+      end
       if ck == "potion" then return makeAction("potion", "actUseItem", nil) end
       if ck == "use" then return makeAction("use", "actUseItem", "INTERACT_CURSOR") end
       local f = flags()
       if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
-      if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+      if f.useWeapon then
+        if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
+        return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+      end
       return makeAction("use", "actUseItem", "INTERACT_CURSOR")
     end
     return nil
@@ -1352,7 +1414,10 @@ function Compat.GetPrimaryBagAction(rec)
     if f.hasOpen then return makeAction("open", "actOpen", nil) end
     if (cid == 15 and (scid == 0 or scid == 4)) then
       if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
-      if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+      if f.useWeapon then
+        if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
+        return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+      end
     end
     if usableFast or f.hasUse then
       return makeAction("use", "actUseItem", "INTERACT_CURSOR")
@@ -1365,7 +1430,10 @@ function Compat.GetPrimaryBagAction(rec)
   if cid == 7 and usableFast then
     local f = flags()
     if f.useLure then return makeAction("lure", "actApplyWeapon", nil) end
-    if f.useWeapon then return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR") end
+    if f.useWeapon then
+      if isPoisonAction(rec, f) then return makeAction("poison", "actApplyWeapon", nil) end
+      return makeAction("apply", "actApplyWeapon", "ATTACK_CURSOR")
+    end
     return makeAction("use", "actUseItem", "INTERACT_CURSOR")
   end
 
@@ -1548,7 +1616,11 @@ end
 
 function Compat.IconMarkup(path, size)
   size = size or 14
-  return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", tostring(path), size, size)
+  local s = tostring(path)
+  if s:find("Media\\Actions\\", 1, true) or s:find("Media/Actions/", 1, true) then
+    return string.format("|T%s:%d:%d:0:0|t", s, size, size)
+  end
+  return string.format("|T%s:%d:%d:0:0:64:64:5:59:5:59|t", s, size, size)
 end
 
 ------------------------------------------------------------------------
