@@ -996,9 +996,9 @@ local WEAPON_APPLY_ITEM_IDS = {
 
 local WEAPON_APPLY_PATTERNS = {
   "weapon", "fishing pole", "fishing rod", "your weapon",
-  "waffe", "angelrute", "angel",
+  "waffe", "angelrute",
   "broń", "wędk",
-  "arme", "canne à pêche", "pêche",
+  "votre arme", "canne à pêche", "pêche",
   "arma", "caña de pescar",
   "оружи", "удочк",
   "무기", "낚싯대",
@@ -1018,9 +1018,30 @@ local function isItemUsable(item)
   return false
 end
 
+local EQUIP_LOCS = {
+  ["INVTYPE_HEAD"] = true, ["INVTYPE_NECK"] = true, ["INVTYPE_SHOULDER"] = true,
+  ["INVTYPE_BODY"] = true, ["INVTYPE_CHEST"] = true, ["INVTYPE_ROBE"] = true,
+  ["INVTYPE_WAIST"] = true, ["INVTYPE_LEGS"] = true, ["INVTYPE_FEET"] = true,
+  ["INVTYPE_WRIST"] = true, ["INVTYPE_HAND"] = true, ["INVTYPE_FINGER"] = true,
+  ["INVTYPE_TRINKET"] = true, ["INVTYPE_CLOAK"] = true, ["INVTYPE_TABARD"] = true,
+  ["INVTYPE_WEAPON"] = true, ["INVTYPE_2HWEAPON"] = true, ["INVTYPE_WEAPONMAINHAND"] = true,
+  ["INVTYPE_WEAPONOFFHAND"] = true, ["INVTYPE_SHIELD"] = true, ["INVTYPE_RANGED"] = true,
+  ["INVTYPE_RANGEDRIGHT"] = true, ["INVTYPE_THROWN"] = true, ["INVTYPE_RELIC"] = true,
+  ["INVTYPE_BAG"] = true, ["INVTYPE_QUIVER"] = true, ["INVTYPE_AMMO"] = true,
+  ["INVTYPE_HOLDABLE"] = true,
+}
+
 local function isItemEquippable(rec)
-  if rec and type(rec.equipLoc) == "string" and rec.equipLoc ~= "" then return true end
-  local item = rec and (rec.link or rec.itemID)
+  if not rec then return false end
+  local cid = tonumber(rec.classID)
+  -- Consumables (scrolls, potions, food, ...) are USED, never equipped, even
+  -- when a client reports them as equippable (e.g. Scroll of Spirit showed
+  -- up as "Equip" because IsEquippableItem returned true for it).
+  if cid == 0 then return false end
+  if type(rec.equipLoc) == "string" and EQUIP_LOCS[rec.equipLoc] then return true end
+  -- Fall back to the client API only for the wearable classes.
+  if cid ~= 2 and cid ~= 4 and cid ~= 1 and cid ~= 6 and cid ~= 11 then return false end
+  local item = rec.link or rec.itemID
   if not item then return false end
   if type(C_Item) == "table" and type(C_Item.IsEquippableItem) == "function" then
     local ok, equippable = pcall(C_Item.IsEquippableItem, item)

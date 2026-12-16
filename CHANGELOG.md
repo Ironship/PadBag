@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.13
+
+- **Equip Detection Fix**:
+  - Consumables are never classified as "Equip" anymore: some clients report scrolls/potions as equippable, which made e.g. Scroll of Spirit show the **Equip** verb and gear cursor. Equip is now restricted to wearable classes (weapon/armor/container/projectile) with a real equipment slot (`INVTYPE_*`).
+
 ## 0.1.12
 
 - **Mouse Cursor Reflects the Primary Action**:
