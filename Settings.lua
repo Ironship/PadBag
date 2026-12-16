@@ -374,7 +374,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 22
+    ry = ry - 20
     view.rows[#view.rows + 1] = r
   end
 
@@ -427,6 +427,13 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         ns.Set("theme", order[idx])
       end,
       fmt = function() return ns.L("theme_" .. ((ns.db and ns.db.theme) or "classic")) end },
+    { kind = "step", key = "setPanelAlpha",
+      step = function(d) ns.Set("panelAlpha", math.max(15, math.min(100, (ns.db.panelAlpha or 94) + d * 5))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.panelAlpha or 94
+        return (d < 0 and cur > 15) or (d > 0 and cur < 100)
+      end,
+      fmt = function() return tostring(ns.db and ns.db.panelAlpha or 94) .. "%" end },
     { kind = "step", key = "setBagCols",
       step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 12) + d))) end,
       canStep = function(d)
@@ -458,7 +465,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 21
+    ry = ry - 20
     view.rows[#view.rows + 1] = r
   end
 
@@ -467,7 +474,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   if not okCard or type(card) ~= "table" then card = CreateFrame("Frame", nil, rightPane) end
   card:SetPoint("BOTTOMLEFT", 0, 1)
   card:SetPoint("BOTTOMRIGHT", 0, 1)
-  card:SetHeight(54)
+  card:SetHeight(46)
   if type(card.SetBackdrop) == "function" then
     card:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     card:SetBackdropColor(0.11, 0.08, 0.05, 0.94)

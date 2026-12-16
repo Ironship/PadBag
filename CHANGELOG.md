@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.20
+
+- **Panel Opacity Slider & Classification Audit Fixes**:
+  - New **Panel opacity** setting (15–100%, steppers in Interface & Language) finally exposes the existing `panelAlpha` value: it now scales pane/window alphas in every theme (previously clamped to a minimum of 50%/80%, so low values did nothing), including the Transparent theme's base alphas.
+  - Primary-action consumable kinds (scroll/food/potion/poison) are now decided by the localized subtype text **first** (scroll > food > potion > poison), with numeric subclasses only as fallback — on clients with shifted subclass IDs (e.g. Forever reports scrolls as subclass 4 and food as 5) this fixes scrolls showing "Eat / Drink" with a bread icon and food showing the sword cursor.
+  - NineSlice center detection now also walks child frames and identifies the center fill by its opposite-corner anchors, so window/pane borders survive in the Transparent theme instead of the whole NineSlice disappearing. See `tools/mock/theme-opacity-mock.html` for the intended look.
+
 ## 0.1.19
 
 - **Transparent Theme Fix (pane fills)**:

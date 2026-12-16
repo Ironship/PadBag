@@ -3399,10 +3399,10 @@ function Panel:ApplySettings()
     ins:SetBackdropColor(unpack(COLOR.insetBg))
     ins:SetBackdropBorderColor(unpack(COLOR.insetBd))
   end
-  local alpha = math.max(0.5, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
-  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
-  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
-  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(math.max(0.80, alpha)) end
+  local alpha = math.max(0.15, math.min(1.0, (tonumber(ns.db.panelAlpha) or 94) / 100))
+  if self.heroOuter and self.heroOuter.parchment then self.heroOuter.parchment:SetAlpha(alpha) end
+  if self.leftOuter and self.leftOuter.parchment then self.leftOuter.parchment:SetAlpha(alpha) end
+  if self.rightOuter and self.rightOuter.parchment then self.rightOuter.parchment:SetAlpha(alpha) end
   if not self.showingBlizzard then
     self:SuppressBlizzardBags(ns.db.enabled and ns.db.replaceBlizzard ~= false)
   end
