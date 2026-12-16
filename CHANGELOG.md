@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+
+- **Localized Subtype Classification for Consumable Icons**:
+  - Food, scrolls and potions/elixirs are now detected primarily by the localized item subtype text (e.g. deDE "Schriftrolle" / "Essen & Trinken" / "Trank", plPL "Zwój" / "Jedzenie" / "Eliksir") with the numeric subclass only as a fallback. This fixes bread showing the sword (weapon-apply) cursor and scrolls/elixirs showing no action icon at all on clients whose subclass IDs differ. Scrolls and potions now also swap the inspector icon to the scroll/bottle so the affordance is visible even where custom cursor textures are ignored by the client.
+
 ## 0.1.15
 
 - **Scroll & Potion Icons, Food Sword Fix**:

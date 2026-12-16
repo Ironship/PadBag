@@ -999,6 +999,36 @@ local WEAPON_APPLY_ITEM_IDS = {
   [9149] = true, [22650] = true, [8923] = true, [20748] = true, [20749] = true,
 }
 
+-- Localized itemSubType fragments (client language, from GetItemInfo).
+-- Subclass IDs alone proved unreliable across clients (e.g. food landing
+-- in the weapon-apply bucket on Forever), so subtype text is checked first
+-- for the consumable kinds and the numeric subclass is only a fallback.
+local FOOD_SUBTYPE_PATTERNS = {
+  "food & drink", "food", "essen", "trinken", "jedzenie", "picie",
+  "nourriture", "comida", "cibo", "еда", "음식", "食物",
+}
+
+local SCROLL_SUBTYPE_PATTERNS = {
+  "scroll", "schriftrolle", "zwój", "parchemin", "pergamino",
+  "pergaminho", "pergamena", "свиток", "두루마리", "卷轴", "卷軸",
+}
+
+local POTION_SUBTYPE_PATTERNS = {
+  "potion", "elixir", "flask", "trank", "elixier", "mikstura", "eliksir",
+  "flakon", "flaszka", "poción", "poção", "pozione", "elisir", "fialetta",
+  "зелье", "эликсир", "колба", "물약", "영약", "플라스크",
+  "药水", "精灵", "烧瓶", "藥水", "燒瓶",
+}
+
+local function subtypeHas(rec, patterns)
+  local st = Compat.LowerUTF8(rec.itemSubType or "")
+  if st == "" then return false end
+  for _, pat in ipairs(patterns) do
+    if st:find(pat, 1, true) then return true end
+  end
+  return false
+end
+
 local WEAPON_APPLY_PATTERNS = {
   "weapon", "fishing pole", "fishing rod", "your weapon",
   "waffe", "angelrute",
@@ -1166,26 +1196,28 @@ function Compat.GetPrimaryBagAction(rec)
 
   -- 6. Food & Drink consumables are eaten/drunk on use — but only when the
   --    item actually has a Use effect (raw cooking ingredients have none).
-  --    Checked before weapon-apply so food can never show the sword cursor.
-  if isConsumable and scid == 4 and isUsableOrUseLine(rec, true) then
+  --    Checked (by localized subtype first) before weapon-apply so food can
+  --    never show the sword cursor.
+  if isConsumable and (scid == 4 or subtypeHas(rec, FOOD_SUBTYPE_PATTERNS)) and isUsableOrUseLine(rec, true) then
     return { kind = "food", icon = PRIMARY_ACTION_ICONS.food, labelKey = "actEatDrink", swap = true, cursor = "Interface/Icons/INV_Misc_Food_01.crosshair" }
   end
 
-  -- 7. Scrolls get a parchment icon (badge in gamepad mode, centered scroll
-  --    texture as the mouse cursor in MKB mode).
-  if isConsumable and scid == 3 and isUsableOrUseLine(rec, true) then
-    return { kind = "scroll", icon = PRIMARY_ACTION_ICONS.scroll, labelKey = "actUseItem", swap = false, cursor = "Interface/Icons/INV_Misc_Scroll_03.crosshair" }
+  -- 7. Scrolls get a parchment icon (mouse cursor texture in MKB mode,
+  --    badge in gamepad mode, and the inspector icon swaps to a scroll).
+  if isConsumable and (scid == 3 or subtypeHas(rec, SCROLL_SUBTYPE_PATTERNS)) and isUsableOrUseLine(rec, true) then
+    return { kind = "scroll", icon = PRIMARY_ACTION_ICONS.scroll, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Misc_Scroll_03.crosshair" }
   end
 
-  -- 8. Poisons / oils / stones / fishing lures apply to your weapon
+  -- 8. Potions, flasks and elixirs get a bottle icon/cursor (checked before
+  --    weapon-apply so elixirs can never show the sword either).
+  if isConsumable and (scid == 1 or scid == 2 or subtypeHas(rec, POTION_SUBTYPE_PATTERNS)) and isUsableOrUseLine(rec, true) then
+    return { kind = "potion", icon = PRIMARY_ACTION_ICONS.potion, labelKey = "actUseItem", swap = true, cursor = "Interface/Icons/INV_Potion_54.crosshair" }
+  end
+
+  -- 9. Poisons / oils / stones / fishing lures apply to your weapon
   --    (strong signals: known item IDs + Item Enhancements subclass).
   if isWeaponApplyStrongItem(rec) then
     return { kind = "apply", icon = PRIMARY_ACTION_ICONS.apply, labelKey = "actApplyWeapon", swap = true, cursor = "ATTACK_CURSOR" }
-  end
-
-  -- 9. Potions, flasks and elixirs get a bottle icon/cursor.
-  if isConsumable and (scid == 1 or scid == 2) and isUsableOrUseLine(rec, true) then
-    return { kind = "potion", icon = PRIMARY_ACTION_ICONS.potion, labelKey = "actUseItem", swap = false, cursor = "Interface/Icons/INV_Potion_54.crosshair" }
   end
 
   -- 10. Weak weapon-apply fallback from the tooltip text (unknown subclasses).
