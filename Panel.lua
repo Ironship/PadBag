@@ -1147,25 +1147,13 @@ local function isCursorBusy()
     or (type(CursorHasMacro) == "function" and CursorHasMacro())
 end
 
-local function resetNativeCursor(panel)
-  if panel then panel._settingCustomCursor = true end
-  if type(ResetCursor) == "function" then
-    pcall(ResetCursor)
-  elseif type(SetCursor) == "function" then
+local function resetNativeCursor()
+  if type(SetCursor) == "function" then
     pcall(SetCursor, nil)
   end
-  if panel then panel._settingCustomCursor = false end
-end
-
-local function trySetCustomCursor(panel, path)
-  if type(SetCursor) ~= "function" or type(path) ~= "string" or path == "" then return false end
-  panel._settingCustomCursor = true
-  panel._cursorChangedAccepted = false
-  local ok, res = pcall(SetCursor, path)
-  panel._settingCustomCursor = false
-  local accepted = ok and (res == true or res == 1 or panel._cursorChangedAccepted == true)
-  panel._lastCustomCursorOk = accepted
-  return accepted
+  if type(ResetCursor) == "function" then
+    pcall(ResetCursor)
+  end
 end
 
 local function positionCursorBadge(badge)
@@ -1174,16 +1162,15 @@ local function positionCursorBadge(badge)
   local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
   if scale <= 0 then scale = 1 end
   badge:ClearAllPoints()
-  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 12, (cy / scale) - 12)
+  badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 14, (cy / scale) - 14)
 end
 
--- Borderless transparent cutout follower used only when the WoW client refuses
--- custom 32x32 BLP cursor paths in SetCursor and no built-in token fits.
+-- Borderless transparent cutout icon following the pointer (no dark box or border).
 local function ensureActionCursorBadge(panel)
   local badge = panel._cursorBadge
   if type(badge) == "table" then return badge end
   local f = CreateFrame("Frame", nil, UIParent)
-  f:SetSize(28, 28)
+  f:SetSize(26, 26)
   f:SetFrameStrata("TOOLTIP")
   f:SetFrameLevel(100)
   f:EnableMouse(false)
@@ -1208,31 +1195,10 @@ local function hideActionCursorBadge(panel)
   end
 end
 
-function Panel:OnCursorChanged(isDefault)
-  if self._settingCustomCursor then
-    if isDefault == false then self._cursorChangedAccepted = true end
-    return true
-  end
-  return false
-end
-
-function Panel:DebugPrintCursor()
-  local probe = "Interface\\AddOns\\PadBag\\Media\\Cursors\\food.blp"
-  local accepted = trySetCustomCursor(self, probe)
-  resetNativeCursor(self)
-  local hw = "n/a"
-  if type(GetCVar) == "function" then
-    local okH, v = pcall(GetCVar, "HardwareCursor")
-    if okH and v ~= nil then hw = v end
-  end
-  ns.Print(string.format("Cursor: custom 32x32 BLP accepted=%s, HardwareCursor=%s", tostring(accepted), tostring(hw)))
-end
-
--- Mouse-cursor affordance for the primary bag action (MKB mode): first attempts
--- true native cursor replacement via SetCursor(Media\Cursors\<key>.blp) using
--- our 32x32 uncompressed BLP2 cutouts. If the client refuses custom addon paths,
--- falls back to Blizzard's native cursorToken when one exists (BUY/MAIL/ATTACK/
--- INTERACT) or a borderless 28x28 transparent cutout follower.
+-- Mouse-cursor affordance for the primary bag action (MKB mode): uses native
+-- Blizzard cursor tokens where WoW provides one (BUY/MAIL/ATTACK/INTERACT)
+-- and a borderless 26x26 transparent cutout follower for everything else
+-- (WoW's HardwareCursor rejects custom addon paths in SetCursor with a black square).
 function Panel:SetActionCursor(action, ownerSlot)
   if ownerSlot ~= nil then self._hoveredSlot = ownerSlot end
   local padLike = ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
@@ -1243,42 +1209,26 @@ function Panel:SetActionCursor(action, ownerSlot)
   if type(action) ~= "table" or blocked then
     if self._actionCursor ~= nil then
       self._actionCursor = nil
-      resetNativeCursor(self)
+      resetNativeCursor()
     end
     hideActionCursorBadge(self)
     return
   end
 
-  -- 1. Prefer replacing the real cursor with our 32x32 cutout BLP2.
-  if type(action.cursorPath) == "string" and action.cursorPath ~= "" then
-    if self._actionCursor == action.cursorPath then
-      hideActionCursorBadge(self)
-      return
-    end
-    if trySetCustomCursor(self, action.cursorPath) then
-      self._actionCursor = action.cursorPath
-      hideActionCursorBadge(self)
-      return
-    end
-  end
-
-  -- 2. Fallback when client blocks custom SetCursor paths: native token if available.
   if type(action.cursorToken) == "string" and action.cursorToken ~= "" then
     hideActionCursorBadge(self)
     if self._actionCursor ~= action.cursorToken then
       self._actionCursor = action.cursorToken
-      self._settingCustomCursor = true
       if type(SetCursor) == "function" then pcall(SetCursor, action.cursorToken) end
-      self._settingCustomCursor = false
     end
     return
   end
 
-  -- 3. Borderless transparent cutout icon following the cursor.
   if self._actionCursor ~= nil then
     self._actionCursor = nil
+    resetNativeCursor()
   end
-  resetNativeCursor(self)
+
   if type(action.icon) == "string" and action.icon ~= "" then
     local badge = ensureActionCursorBadge(self)
     if self._cursorBadgeIcon ~= action.icon then

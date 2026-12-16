@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.24
+
+- **Fixed Black-Square Hover Cursor**:
+  - Removed custom `SetCursor("Interface\\AddOns\\...\\.blp")` calls (and `Media/Cursors/*.blp`): WoW's `HardwareCursor` rejects arbitrary addon paths in `SetCursor` and turns the hardware cursor into a 32×32 black square.
+  - MKB hover now keeps the cursor clean — using Blizzard's built-in tokens (`BUY_CURSOR`, `MAIL_CURSOR`, `ATTACK_CURSOR`, `INTERACT_CURSOR`) where WoW provides one, and a borderless 26×26 transparent cutout (`Media/Actions/*.tga`, no dark box or gold border) with a soft drop shadow for food, drinks, potions, poisons, scrolls, lures, equip (armor/weapon/bag), read, learn, open, deposit, and trade.
+
 ## 0.1.23
 
 - **Transparent Cutout Action Icons & Native Cursor Replacement**:

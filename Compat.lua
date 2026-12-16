@@ -982,15 +982,16 @@ end
 -- (equip, read, learn, open, consumable kinds via Enum.ItemConsumableSubclass,
 -- weapon/lure apply, or plain use).
 --
--- Returns { kind, icon, cursorPath, labelKey, cursorToken } or nil.
--- `icon` points to a 64x64 transparent cutout TGA in Media\Actions\;
--- `cursorPath` points to the matching 32x32 uncompressed BLP2 in Media\Cursors\
--- so Panel can replace the mouse cursor directly via SetCursor when supported,
--- falling back cleanly to `cursorToken` or a borderless cutout cursor follower.
+-- Returns { kind, icon, labelKey, cursorToken } or nil.
+-- `icon` points to a 64x64 transparent cutout TGA in Media\Actions\.
+-- `cursorToken` is ONLY set for built-in WoW SetCursor tokens
+-- (BUY_CURSOR, MAIL_CURSOR, ATTACK_CURSOR, INTERACT_CURSOR); WoW's hardware
+-- cursor rejects custom Interface\AddOns paths (turning the cursor into a
+-- black square), so all other actions use a borderless transparent cutout
+-- follower in Panel.
 ------------------------------------------------------------------------
 
 local ACTION_ART_BASE = "Interface\\AddOns\\PadBag\\Media\\Actions\\"
-local CURSOR_ART_BASE = "Interface\\AddOns\\PadBag\\Media\\Cursors\\"
 
 local PRIMARY_ACTION_ICONS = {
   sell         = ACTION_ART_BASE .. "sell.tga",
@@ -1284,7 +1285,6 @@ local function makeAction(kind, labelKey, cursorToken, artKey)
   return {
     kind = kind,
     icon = PRIMARY_ACTION_ICONS[key],
-    cursorPath = CURSOR_ART_BASE .. key .. ".blp",
     labelKey = labelKey,
     cursorToken = cursorToken,
   }
