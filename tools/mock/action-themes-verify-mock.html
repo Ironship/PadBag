@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Pad Suite — mocki weryfikacyjne: motywy, opacity, akcje hovera, junk-sell</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"Segoe UI", Arial, sans-serif; color:#e8e2d0; padding:24px;
+    background:#7fa3b8 url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="%238fb2c7"/><polygon points="0,800 480,240 900,800" fill="%23e6f0f6"/><polygon points="360,800 820,320 1200,800" fill="%23c3d9e6"/><circle cx="180" cy="120" r="90" fill="%23a9c6d8"/></svg>') center/1200px auto fixed; }
+  h1 { font-size:20px; color:#ffd24d; text-shadow:0 2px 3px #000; margin:0 0 4px; }
+  h2 { font-size:15px; color:#ffd24d; margin:22px 0 8px; text-shadow:0 1px 2px #000; }
+  .sub { font-size:12.5px; color:#10202e; background:rgba(255,255,255,.72); border-radius:4px; padding:6px 9px; margin-bottom:6px; max-width:1060px; }
+  .board { background:rgba(8,12,20,.88); border:1px solid #46536a; border-radius:6px; padding:14px; margin-bottom:14px; }
+  .win { width:560px; max-width:100%; border-radius:6px; padding:10px 12px 12px; box-shadow:0 8px 24px rgba(0,0,0,.5); }
+  .win.classic { background:linear-gradient(#d9b77f,#c49a5f); color:#241806; border:3px solid #6d5426; }
+  .win.modern { background:#1b212b; border:2px solid #46536a; }
+  .win.transparent { background:rgba(10,14,20,.30); border:2px solid rgba(255,210,77,.65); }
+  .win.midnight { background:#171133; border:2px solid #5a48a8; }
+  .titlebar { display:flex; justify-content:space-between; font-weight:700; color:#ffd24d; text-shadow:0 1px 2px #000; margin-bottom:8px; }
+  .classic .titlebar { color:#4a3205; text-shadow:none; }
+  .search { background:rgba(0,0,0,.65); color:#cfc7ae; border:1px solid #8a6d35; border-radius:3px; padding:4px 8px; font-size:12px; margin-bottom:10px; }
+  .grid { display:grid; grid-template-columns:repeat(8,44px); gap:6px; }
+  .slot { width:44px; height:44px; background:rgba(5,5,8,.75); border:2px solid #7d6434; border-radius:3px; display:flex; align-items:center; justify-content:center; font-size:22px; position:relative; cursor:pointer; }
+  .slot .cnt { position:absolute; right:2px; bottom:0; font-size:11px; color:#fff; text-shadow:1px 1px #000; }
+  .slot .cur { position:absolute; right:-7px; top:-11px; font-size:15px; display:none; filter:drop-shadow(0 1px 1px #000); }
+  .slot.hot { border-color:#ffd24d; box-shadow:0 0 0 2px rgba(255,210,77,.35); }
+  .slot.hot .cur { display:block; }
+  .slot.none { opacity:.55; }
+  .insp { margin-top:10px; background:rgba(8,6,4,.85); border:1px solid #8a6d35; border-radius:3px; padding:6px 8px; display:flex; gap:8px; align-items:center; font-size:12px; }
+  .insp .ic { width:34px; height:34px; background:#111; border:2px solid #ffd24d; border-radius:3px; display:flex; align-items:center; justify-content:center; font-size:20px; flex:none; }
+  .verb { color:#ffd24d; font-weight:700; }
+  .row { display:flex; gap:10px; align-items:center; padding:4px 0; font-size:13px; flex-wrap:wrap; }
+  .seg button, .chipbtn { background:#222a38; color:#e8e2d0; border:1px solid #46536a; padding:4px 10px; cursor:pointer; font-size:12px; border-radius:3px; }
+  .seg button.on, .chipbtn.on { background:#8a6d35; color:#fff; border-color:#ffd24d; }
+  input[type=range] { width:190px; accent-color:#ffd24d; }
+  .val { color:#ffd24d; font-weight:700; min-width:46px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th, td { border-bottom:1px solid #2c3648; padding:5px 7px; text-align:left; }
+  th { color:#ffd24d; }
+  .sell { color:#7ee787; font-weight:700; }
+  .keep { color:#ff9d9d; font-weight:700; }
+  .nonev { color:#9fb0c3; }
+  .note { font-size:12px; color:#b9c4d4; line-height:1.5; margin-top:8px; }
+  code { color:#ffd24d; }
+  .cols { display:flex; gap:16px; flex-wrap:wrap; }
+  .mini { width:330px; background:rgba(8,12,20,.88); border:1px solid #46536a; border-radius:6px; padding:10px 12px; font-size:12.5px; }
+  .mini h3 { margin:0 0 6px; font-size:13px; color:#ffd24d; }
+  .chk { color:#ffd24d; }
+  select { background:#222a38; color:#e8e2d0; border:1px solid #46536a; padding:3px 6px; }
+  label { cursor:pointer; }
+</style>
+</head>
+<body>
+<h1>Pad Suite — mocki weryfikacyjne (motywy · opacity · hover-akcje · junk-sell)</h1>
+<div class="sub">Interaktywne mocki 1:1 z regułami Lua (<code>GetPrimaryBagAction</code>, <code>Engine:IsJunkSellable</code>, palety motywów). Najedź na sloty w sekcji B, porusz suwakiem w A, zmieniaj reguły w C.</div>
+
+<h2>A. Motywy + suwak Panel opacity (15–100%)</h2>
+<div class="cols">
+  <div class="win transparent" id="win">
+    <div class="titlebar"><span>🎒 PadBag — Inventory</span><span>✖</span></div>
+    <div class="search">🔍 Search bags...</div>
+    <div class="grid" id="themeGrid"></div>
+    <div class="insp"><div class="ic">🎒</div><div>Podgląd motywu — obramowanie zostaje, przez środek prześwituje świat.</div></div>
+  </div>
+  <div class="board" style="margin:0">
+    <div class="row"><span>Theme</span><span class="seg" id="themes">
+      <button data-t="classic">Classic</button><button data-t="modern">Modern</button><button data-t="transparent" class="on">Transparent</button><button data-t="midnight">Midnight</button>
+    </span></div>
+    <div class="row"><span>Panel opacity</span><input type="range" id="alpha" min="15" max="100" value="94"><span class="val" id="alphaVal">94%</span></div>
+    <div class="note">Alfa panelu = baza motywu × suwak (Classic 1.00, Modern 0.97, Transparent 0.30, Midnight 0.98). W Transparent środek NineSlice okna i paneli jest ukryty (świat prześwituje), ramki zostają; w pozostałych motywach wypełnienie wraca.</div>
+  </div>
+</div>
+
+<h2>B. Macierz akcji hovera (MKB: kursor · pad: badge + ikona inspectora)</h2>
+<div class="board">
+  <div class="grid" id="actionGrid" style="grid-template-columns:repeat(10,46px)"></div>
+  <div class="insp" style="max-width:640px"><div class="ic" id="actIcon">📜</div><div><div id="actName">Scroll of Spirit</div><div id="actMeta">Schriftrollen · <span class="verb">Use</span></div></div></div>
+  <div class="note">Kontekst nadpisuje akcję: vendor → <code>BUY_CURSOR</code>/Sell (tylko itemy z ceną), bank → Deposit, poczta → Attach, trade → Trade. Poza kontekstem: equip → gear, readable → Read, recipe → Learn, lockbox → Open, subtype consumable (scroll/food/potion/poison) → własna ikona, strong/tooltip weapon-apply → <code>ATTACK_CURSOR</code>, inne używalne → <code>INTERACT_CURSOR</code>. Surowce bez linii Use i reagenty: brak akcji.</div>
+</div>
+
+<h2>C. Junk-sell: reguły i werdykty (żywa kopia <code>Engine:IsJunkSellable</code>)</h2>
+<div class="board">
+  <div class="row">
+    <label>Junk max item value
+      <select id="cap">
+        <option value="0">Any value</option><option value="100">1s</option><option value="500" selected>5s</option>
+        <option value="1000">10s</option><option value="5000">50s</option><option value="10000">1g</option><option value="50000">5g</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="exProf" checked> Never sell profession items</label>
+    <label><input type="checkbox" id="exEquip" checked> Never sell equippable items</label>
+  </div>
+  <table>
+    <thead><tr><th>Item</th><th>Cecha</th><th>Cena/szt.</th><th>Werdykt</th><th>Powód</th></tr></thead>
+    <tbody id="junkRows"></tbody>
+  </table>
+  <div class="note" id="junkTotal"></div>
+  <div class="note">Narzędzia profesji (Skinning Knife 6158, Mining Pick 2739, wędki 6256/6365/19022/19972) są zawsze KEEP. Wiersze reagent/equippable symulują „zgłoszone jako szare” przypadki brzegowe — ochrona działa niezależnie od tego, co klient zwróci w quality.</div>
+</div>
+
+<h2>D. Ustawienia: pozycja suwaka w trzech addonach</h2>
+<div class="cols">
+  <div class="mini"><h3>PadBag — Interface &amp; Language</h3>
+    <div>Language ◀ English ▶</div><div>Panel scale ◀ 110% ▶</div><div>Font size ◀ 105% ▶</div>
+    <div>Theme ◀ <b>Transparent</b> ▶</div><div><b>Panel opacity ◀ <span class="val syncAlpha">94%</span> ▶</b></div><div>Grid columns ◀ 12 ▶</div></div>
+  <div class="mini"><h3>PadBank — Interface &amp; Language</h3>
+    <div>Language ◀ Auto ▶</div><div>Panel scale ◀ 100% ▶</div><div>Font size ◀ 100% ▶</div>
+    <div>Theme ◀ <b>Classic</b> ▶</div><div><b>Panel opacity ◀ <span class="val syncAlpha">94%</span> ▶</b></div><div>Vault columns ◀ 14 ▶</div></div>
+  <div class="mini"><h3>PadMail — Interface &amp; Language</h3>
+    <div>Language ◀ Auto ▶</div><div>Panel scale ◀ 100% ▶</div><div>Font size ◀ 100% ▶</div>
+    <div>Theme ◀ <b>Modern</b> ▶</div><div><b>Panel opacity ◀ <span class="val syncAlpha">94%</span> ▶</b></div><div>Always show gamepad hints ☐</div></div>
+</div>
+
+<script>
+  // --- A: motywy + opacity ---
+  const win = document.getElementById('win'), alpha = document.getElementById('alpha'), alphaVal = document.getElementById('alphaVal');
+  const themeGrid = document.getElementById('themeGrid');
+  for (let i=0;i<16;i++) themeGrid.insertAdjacentHTML('beforeend','<div class="slot">'+['🎒','🧪','🍞','⚔️','📜','🧰','🪙','📖'][i%8]+'</div>');
+  function applyAlpha(){
+    const v = +alpha.value; alphaVal.textContent = v+'%';
+    document.querySelectorAll('.syncAlpha').forEach(el => el.textContent = v+'%');
+    const t = win.className.split(' ').pop();
+    const base = {classic:1, modern:.97, transparent:.30, midnight:.98}[t] || .3;
+    const a = Math.max(.04, base*v/100);
+    if (t==='classic') win.style.background = 'linear-gradient(rgba(217,183,127,'+(v/100)+'),rgba(196,154,95,'+(v/100)+'))';
+    else if (t==='modern') win.style.background = 'rgba(27,33,43,'+(v/100)+')';
+    else if (t==='midnight') win.style.background = 'rgba(23,17,51,'+(v/100)+')';
+    else win.style.background = 'rgba(10,14,20,'+a.toFixed(2)+')';
+  }
+  document.querySelectorAll('#themes button').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('#themes button').forEach(x=>x.classList.remove('on')); b.classList.add('on');
+    win.className = 'win '+b.dataset.t; applyAlpha();
+  }));
+  alpha.addEventListener('input', applyAlpha); applyAlpha();
+
+  // --- B: macierz akcji (1:1 z GetPrimaryBagAction) ---
+  const CASES = [
+    {icon:'📜', cur:'📜', name:'Scroll of Spirit', meta:'Schriftrollen', verb:'Use', note:'subtype scroll (nie Eat!)'},
+    {icon:'🍞', cur:'🍞', name:'Tough Hunk of Bread', meta:'Essen & Trinken', verb:'Eat / Drink', note:'subtype food'},
+    {icon:'🧪', cur:'🧪', name:'Elixier der Weisheit', meta:'Trank / Elixier', verb:'Use', note:'subtype potion/elixir → butelka'},
+    {icon:'⚗️', cur:'⚔️', name:'Deadly Poison', meta:'Gift / Poison', verb:'Apply to Weapon', note:'ATTACK_CURSOR'},
+    {icon:'🪝', cur:'⚔️', name:'Bright Bauble (lure)', meta:'Enhancement / tooltip', verb:'Apply to Weapon', note:'ATTACK_CURSOR'},
+    {icon:'🔪', cur:'⚙️', name:'Skinning Knife', meta:'Dagger · equippable', verb:'Equip', note:'narzędzie: zawsze KEEP w junk'},
+    {icon:'🏹', cur:'⚙️', name:'Jagdbogen', meta:'Bogen · iLvl 11 · BoE', verb:'Equip', note:''},
+    {icon:'🎒', cur:'⚙️', name:'Rucksack', meta:'Bag · equippable', verb:'Equip', note:'torba'},
+    {icon:'🔑', cur:'☝️', name:'Hearthstone / klucz quest', meta:'usable quest item', verb:'Use', note:'INTERACT_CURSOR, własna ikona'},
+    {icon:'📖', cur:'📖', name:'Rezept / Buch', meta:'Recipe / readable', verb:'Learn / Read', note:'książka'},
+    {icon:'🧰', cur:'🧰', name:'Lockbox', meta:'Container, nie-equip', verb:'Open', note:''},
+    {icon:'🐟', cur:'', name:'Roher Fisch (składnik)', meta:'bez linii Use', verb:'— brak akcji —', note:'surowiec: zero badge/kursora', none:true},
+    {icon:'🧵', cur:'', name:'Leinenstoff (reagent)', meta:'trade good', verb:'— brak akcji —', note:'reagent: zero badge/kursora', none:true},
+    {icon:'🪙', cur:'🪙', name:'Dowolny item u vendora', meta:'context: merchant, cena>0', verb:'Sell', note:'BUY_CURSOR (nadpisuje wszystko)'},
+    {icon:'🏦', cur:'🧰', name:'Dowolny item w banku', meta:'context: bank', verb:'Deposit', note:'nadpisuje wszystko'},
+    {icon:'✉️', cur:'✉️', name:'Dowolny item przy poczcie', meta:'context: mail', verb:'Attach', note:'MAIL_CURSOR'},
+  ];
+  const ag = document.getElementById('actionGrid');
+  CASES.forEach((c,i) => {
+    const d = document.createElement('div');
+    d.className = 'slot' + (c.none ? ' none' : '');
+    d.innerHTML = c.icon + (c.cur ? '<span class="cur">'+c.cur+'</span>' : '');
+    d.title = c.name + ' — ' + c.verb + (c.note ? ' ('+c.note+')' : '');
+    d.addEventListener('mouseenter', () => {
+      document.querySelectorAll('#actionGrid .slot').forEach(x=>x.classList.remove('hot'));
+      d.classList.add('hot');
+      document.getElementById('actIcon').textContent = c.icon;
+      document.getElementById('actName').textContent = c.name;
+      document.getElementById('actMeta').innerHTML = c.meta + ' · <span class="verb">' + c.verb + '</span>' + (c.note ? ' <span class="nonev">('+c.note+')</span>' : '');
+    });
+    ag.appendChild(d);
+  });
+
+  // --- C: junk-sell (1:1 z Engine:IsJunkSellable) ---
+  const TOOLS = new Set([6158,2739,6256,6365,19022,19972]);
+  const JUNK = [
+    {name:'Broken Fang', id:884, price:3,  why:''},
+    {name:'Skinning Knife', id:6158, price:12, why:'narzędzie (6158)'},
+    {name:'Fishing Pole', id:6256, price:25, why:'narzędzie (6256)'},
+    {name:'Leinenstoff (reagent, grey-reported)', id:2589, price:12, prof:true, why:'reagent/profesja'},
+    {name:'Rusty Dagger (equippable, grey-reported)', id:35, price:40, equip:true, why:'equippable'},
+    {name:'Pricey Grey Idol', id:9999, price:20000, why:'cena 2g'},
+    {name:'Old Boot', id:117, price:1, why:''},
+  ];
+  function verdict(item){
+    const cap = +document.getElementById('cap').value;
+    const exProf = document.getElementById('exProf').checked;
+    const exEquip = document.getElementById('exEquip').checked;
+    if (TOOLS.has(item.id)) return {sell:false, reason:'HARD KEEP — narzędzie '+item.id};
+    if (exEquip && item.equip) return {sell:false, reason:'equippable wyłączony'};
+    if (exProf && item.prof) return {sell:false, reason:'przedmiot profesji wyłączony'};
+    if (cap>0 && item.price>cap) return {sell:false, reason:'powyżej limitu '+cap+'c'};
+    return {sell:true, reason:'szary, w limicie, bez wykluczeń'};
+  }
+  function money(c){ const g=Math.floor(c/10000), s=Math.floor(c%10000/100), cp=c%100;
+    return (g?g+'g ':'')+(s?s+'s ':'')+(cp?cp+'c':'') || '0c'; }
+  function renderJunk(){
+    const tb = document.getElementById('junkRows'); tb.innerHTML='';
+    let cnt=0, val=0;
+    JUNK.forEach(it => {
+      const v = verdict(it);
+      if (v.sell){ cnt++; val += it.price; }
+      tb.insertAdjacentHTML('beforeend','<tr><td>'+it.name+'</td><td>'+(it.why||'grey junk')+'</td><td>'+money(it.price)+'</td><td class="'+(v.sell?'sell':'keep')+'">'+(v.sell?'SELL':'KEEP')+'</td><td>'+v.reason+'</td></tr>');
+    });
+    document.getElementById('junkTotal').textContent = 'Do sprzedania: '+cnt+' szt. za '+money(val)+' (tylko pozycje SELL; tray/\'/pbag junk\' liczą to samo).';
+  }
+  ['cap','exProf','exEquip'].forEach(id => document.getElementById(id).addEventListener('change', renderJunk));
+  renderJunk();
+</script>
+</body>
+</html>
