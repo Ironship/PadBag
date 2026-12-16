@@ -736,6 +736,23 @@ _G.PadBagAPI = {
       ns.Panel:RefreshItemOverlays()
     end
   end,
+  RegisterJunkGuard = function(id, callback)
+    if type(id) ~= "string" or id == "" or type(callback) ~= "function" then return false end
+    ns.junkGuards = ns.junkGuards or {}
+    ns.junkGuards[id] = callback
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.RequestRefresh then
+      ns.Panel:RequestRefresh()
+    end
+    return true
+  end,
+  UnregisterJunkGuard = function(id)
+    if type(ns.junkGuards) == "table" and id ~= nil then
+      ns.junkGuards[id] = nil
+      if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.RequestRefresh then
+        ns.Panel:RequestRefresh()
+      end
+    end
+  end,
 }
 
 ------------------------------------------------------------------------

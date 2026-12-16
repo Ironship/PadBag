@@ -74,15 +74,24 @@ function Engine:IsProfessionTool(rec)
   return false
 end
 
--- A grey item is only junk-SELLABLE when it passes the user's junk rules:
--- never quest items or profession tools, optionally never equippable items or
--- profession reagents/trade goods, and never above the per-item value cap
--- (copper, 0 = unlimited). Classification (`isJunk`) stays purely quality-based
--- so the Junk filter still shows every grey item; the slot coin badge follows
--- `IsJunkSellable` so it reflects what Sell Junk will actually sell.
+-- A grey item is only junk-SELLABLE when it passes all safety and user junk rules:
+-- never uncached items, quest items, readable books, openable containers, spell-usable
+-- items, profession tools, or upgrades reported by DoesItDiePlus (StatsInfo) / registered
+-- junk guards; optionally never equippable items or profession reagents/trade goods, and
+-- never above the per-item value cap (copper, 0 = unlimited). Classification (`isJunk`)
+-- stays quality-based so the Junk filter still shows grey items; the slot coin badge and
+-- Sell Junk follow `IsJunkSellable`.
 function Engine:IsJunkSellable(rec)
   if not rec or rec.empty or not rec.isJunk or rec.isQuest then return false end
+  if type(rec.link) ~= "string" or rec.link == "" or (tonumber(rec.classID) or -1) < 0 then return false end
+  if rec.readable == true or rec.hasLoot == true then return false end
   if self:IsProfessionTool(rec) then return false end
+  if ns.Compat and type(ns.Compat.HasItemSpell) == "function" and ns.Compat.HasItemSpell(rec.link or rec.itemID) then
+    return false
+  end
+  if ns.Compat and type(ns.Compat.IsProtectedUpgrade) == "function" and ns.Compat.IsProtectedUpgrade(rec) then
+    return false
+  end
   local db = ns.db
   if db then
     if db.junkExcludeEquippable ~= false then

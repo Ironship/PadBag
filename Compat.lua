@@ -1115,6 +1115,36 @@ local function isItemSpellPresent(item)
   end
   return false
 end
+Compat.HasItemSpell = isItemSpellPresent
+
+-- External upgrade / junk-veto check: honors any addon registered via
+-- PadBagAPI.RegisterJunkGuard and directly queries DoesItDiePlus (UsefulPlatesAndTooltips)
+-- StatsInfo so an upgrade (or an item still awaiting StatsInfo evaluation) is never
+-- treated as sellable junk.
+function Compat.IsProtectedUpgrade(rec)
+  if not rec or rec.empty then return false end
+  if type(ns.junkGuards) == "table" then
+    for _, guard in pairs(ns.junkGuards) do
+      if type(guard) == "function" then
+        local ok, veto = pcall(guard, rec)
+        if ok and veto == true then return true end
+      end
+    end
+  end
+  local did = _G.DoesItDiePlusAPI
+  if type(did) == "table" and type(rec.link) == "string" and rec.link ~= "" then
+    if type(did.IsItemUpgrade) == "function" then
+      local ok, up = pcall(did.IsItemUpgrade, rec.link)
+      if ok and up == true then return true end
+    elseif type(did.GetBagVerdict) == "function" then
+      local ok, state, verdict = pcall(did.GetBagVerdict, rec.link)
+      if ok and (state == "wait" or (state == "ok" and type(verdict) == "table" and verdict.verdict == "up")) then
+        return true
+      end
+    end
+  end
+  return false
+end
 
 local function isItemUsable(item)
   if not item then return false end

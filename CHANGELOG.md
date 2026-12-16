@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.26
+
+- **DoesItDiePlus (StatsInfo) Upgrade Protection & Safer Sell Junk**:
+  - Added `PadBagAPI.RegisterJunkGuard` / `UnregisterJunkGuard` and direct `DoesItDiePlusAPI` (`UsefulPlatesAndTooltips` StatsInfo) compatibility: any item StatsInfo evaluates as an upgrade — or is still awaiting item/worn-gear data for (`"wait"`) — is never marked as junk, never gets the junk coin badge, and is never sold by manual or auto Sell Junk (even when *Never sell equippable items* is turned off).
+  - Hardened `Engine:IsJunkSellable` against aggressive false sells: never sells uncached items (`classID < 0` / missing link), readable books, openable containers (`hasLoot`), or items with a `Use:` spell (`GetItemSpell`).
+
 ## 0.1.25
 
 - **Unified Cutout Hover Icons & Classification Polish**:
