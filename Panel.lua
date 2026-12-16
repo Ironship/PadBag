@@ -584,6 +584,7 @@ end
 
 local returnToPadBagBtn
 local hiddenBagHost
+local returnBtnHooked = {}
 
 local function getHiddenBagHost()
   if not hiddenBagHost then
@@ -605,16 +606,27 @@ local function getBlizzardBagFrames()
   return list
 end
 
+local function visibleBagAnchor()
+  for _, f in ipairs(getBlizzardBagFrames()) do
+    if type(f.IsVisible) == "function" and f:IsVisible() then return f end
+  end
+  return nil
+end
+
 local function showReturnButton(shown)
-  if not shown then
+  if not shown or not Panel.showingBlizzard then
     if returnToPadBagBtn then returnToPadBagBtn:Hide() end
     return
   end
-  local anchor = (_G.ContainerFrameCombinedBags and _G.ContainerFrameCombinedBags:IsShown() and _G.ContainerFrameCombinedBags)
-    or (_G.ContainerFrame1 and _G.ContainerFrame1:IsShown() and _G.ContainerFrame1)
-  if not anchor then return end
+  local anchor = visibleBagAnchor()
+  if not anchor then
+    -- No Blizzard bag window is actually visible right now: stay hidden and let
+    -- the OnShow hook (or a deferred refresh) place the button once bags open.
+    if returnToPadBagBtn then returnToPadBagBtn:Hide() end
+    return
+  end
   if not returnToPadBagBtn then
-    returnToPadBagBtn = makeWoWButton(UIParent, 90, 24, "PadBag", function()
+    returnToPadBagBtn = makeWoWButton(UIParent, 86, 24, "PadBag", function()
       Panel.showingBlizzard = false
       showReturnButton(false)
       Panel:Show()
@@ -622,8 +634,29 @@ local function showReturnButton(shown)
     returnToPadBagBtn:SetFrameStrata("HIGH")
   end
   returnToPadBagBtn:ClearAllPoints()
-  returnToPadBagBtn:SetPoint("BOTTOMRIGHT", anchor, "TOPRIGHT", 0, 4)
+  -- Sit inside the Blizzard bag title bar (left of its close button) so the
+  -- button travels with the bag window instead of floating over the quests.
+  returnToPadBagBtn:SetPoint("TOPRIGHT", anchor, "TOPRIGHT", -38, -5)
   returnToPadBagBtn:Show()
+end
+
+local function ensureReturnBtnHooks()
+  for _, f in ipairs(getBlizzardBagFrames()) do
+    if type(f.HookScript) == "function" and not returnBtnHooked[f] then
+      returnBtnHooked[f] = true
+      f:HookScript("OnShow", function()
+        if Panel.showingBlizzard then
+          showReturnButton(true)
+        elseif ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not ns.Compat.InCombat() then
+          Panel:SuppressBlizzardBags(true)
+        end
+      end)
+      f:HookScript("OnHide", function()
+        -- Re-anchor to another still-open bag frame, or hide when the last one closes.
+        showReturnButton(Panel.showingBlizzard)
+      end)
+    end
+  end
 end
 
 function Panel:SuppressBlizzardBags(suppress)
@@ -661,6 +694,7 @@ function Panel:SwitchToBlizzardUI()
   self.showingBlizzard = true
   self:Hide()
   self:SuppressBlizzardBags(false)
+  ensureReturnBtnHooks()
   -- Never call OpenAllBags() from addon code in Gamepad Mode: doing so taints
   -- Blizzard's FrameControlsManager / InputBindingManager (SetPreferredGamepadInteractTarget).
   if not ns.Compat.InCombat() and not ns.Compat.IsGamepadMode() and type(OpenAllBags) == "function" then
@@ -687,6 +721,12 @@ function Panel:InstallBagHooks()
 
   local lastToggleAt = 0
   local function toggleOnce()
+    if Panel.showingBlizzard and not Panel._internalToggle then
+      -- Blizzard bags were just toggled open by the original handler; (re)anchor
+      -- the return button once they are actually shown.
+      ns.ScheduleOnce("pb_return_btn", 0.05, function() showReturnButton(true) end)
+      return
+    end
     if Panel._internalToggle or not shouldReplace() then return end
     local now = GetTime()
     if (now - lastToggleAt) < 0.05 then return end
@@ -724,17 +764,7 @@ function Panel:InstallBagHooks()
   end
 
   -- Show the "PadBag" return button when the user opens Blizzard bags after clicking "Blizzard UI".
-  for _, f in ipairs(getBlizzardBagFrames()) do
-    if type(f.HookScript) == "function" then
-      f:HookScript("OnShow", function()
-        if Panel.showingBlizzard then
-          showReturnButton(true)
-        elseif shouldReplace() and not ns.Compat.InCombat() then
-          Panel:SuppressBlizzardBags(true)
-        end
-      end)
-    end
-  end
+  ensureReturnBtnHooks()
 
   -- Hook Backpack & Bag bar buttons (read-only post-hooks).
   local bagBtns = {}
@@ -1156,7 +1186,7 @@ function Panel:BuildItemMenu(host)
     return b
   end
 
-  for i = 1, 6 do pop.btns[i] = makeMenuBtn(i) end
+  for i = 1, 7 do pop.btns[i] = makeMenuBtn(i) end
   self.itemMenu = pop
   return pop
 end
@@ -1187,6 +1217,35 @@ function Panel:OpenItemMenu(rec, anchorNode)
       run = function()
         ns.Engine:ContextTransfer(rec.bag, rec.slot)
         Panel:CloseItemMenu()
+        Panel:RequestRefresh()
+      end,
+    }
+  end
+
+  if rec.bag ~= nil and rec.slot ~= nil then
+    local existingSlot = rec.itemID and ns.Compat.FindItemActionSlot(rec.itemID)
+    local emptySlot = (not existingSlot) and ns.Compat.FindEmptyActionSlot()
+    local bindText = existingSlot and ns.L("menuOnActionBar", existingSlot)
+      or (emptySlot and ("|cffffd200" .. ns.L("menuBindActionBar", emptySlot) .. "|r") or ns.L("menuActionBarFull"))
+    actions[#actions + 1] = {
+      text = bindText,
+      run = function()
+        local status, slot = ns.Compat.PlaceBagItemOnActionBar(rec.bag, rec.slot, rec.itemID)
+        Panel:CloseItemMenu()
+        if status == "bound" then
+          ns.Print(ns.L("chatBoundActionBar", rec.name or "", slot or 0))
+          ns.Compat.PlaySound("done")
+        elseif status == "already" then
+          ns.Print(ns.L("chatActionBarAlready", rec.name or "", slot or 0))
+        elseif status == "cursor" then
+          ns.Print(ns.L("chatCursorBusy"))
+        elseif status == "full" then
+          ns.Print(ns.L("chatActionBarFull"))
+        elseif status == "combat" then
+          ns.Print(ns.L("chatCombatBlocked"))
+        else
+          ns.Print(ns.L("chatActionBarFail", rec.name or ""))
+        end
         Panel:RequestRefresh()
       end,
     }

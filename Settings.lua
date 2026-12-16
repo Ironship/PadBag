@@ -373,6 +373,13 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
         return (d < 0 and cur > 75) or (d > 0 and cur < 135)
       end,
       fmt = function() return tostring(ns.db and ns.db.panelScale or 100) .. "%" end },
+    { kind = "step", key = "setFontScale",
+      step = function(d) ns.Set("fontScale", math.max(75, math.min(150, (ns.db.fontScale or 100) + d * 5))) end,
+      canStep = function(d)
+        local cur = ns.db and ns.db.fontScale or 100
+        return (d < 0 and cur > 75) or (d > 0 and cur < 150)
+      end,
+      fmt = function() return tostring(ns.db and ns.db.fontScale or 100) .. "%" end },
     { kind = "step", key = "setBagCols",
       step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 12) + d))) end,
       canStep = function(d)
@@ -404,7 +411,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       or makeToggleRow(rightPane, 22, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 24
+    ry = ry - 23
     view.rows[#view.rows + 1] = r
   end
 

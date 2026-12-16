@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.10
+
+- **Bind Bag Items to the Action Bar**:
+  - Added **Bind to Action Bar #N** to the `[Y]` Item Menu (also via middle-click on an item), matching Blizzard bags where Triangle/Y on an item puts it on the hotbar: the item is placed on the first empty action slot, already-bound items report their existing slot, and full bars, busy cursors, combat lockdown, and unplaceable items produce clear chat feedback without ever stranding the item on the cursor.
+- **Font Size Setting**:
+  - Added **Settings → Font size (75–150%)**, an independent text-size stepper applied live to all PadBag font objects, so readability can be adjusted without scaling the whole window (Panel scale still sizes frames, slots, and icons).
+- **Blizzard UI Return Button Fix**:
+  - The **PadBag** return button shown over Blizzard's bags now sits inside the bag window's title bar (left of the close button) instead of floating above the window over the quest tracker, hides automatically when the Blizzard bags close, and re-anchors to whichever bag window is still open — including when bags are opened later from gamepad mode, where no bags are auto-opened on switching.
+
 ## 0.1.9
 
 - **Item Slot Mouse Hover Highlight**:

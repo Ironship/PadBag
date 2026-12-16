@@ -415,6 +415,51 @@ function Compat.PickupBagItem(bag, slot)
   end
 end
 
+-- Action bar binding (Blizzard gamepad Triangle/[Y] on a bag item): locate the
+-- first action slot already holding an item, or the first empty slot, then place
+-- a picked-up bag/bank item onto that slot. Returns a status string + slot:
+-- "bound" | "already" | "full" | "cursor" | "combat" | "fail".
+local ACTION_SLOT_MAX = 120
+
+function Compat.FindItemActionSlot(itemID)
+  if not itemID or type(GetActionInfo) ~= "function" then return nil end
+  for slot = 1, ACTION_SLOT_MAX do
+    local actionType, actionID = GetActionInfo(slot)
+    if actionType == "item" and actionID == itemID then return slot end
+  end
+  return nil
+end
+
+function Compat.FindEmptyActionSlot()
+  if type(GetActionInfo) ~= "function" then return nil end
+  for slot = 1, ACTION_SLOT_MAX do
+    if not GetActionInfo(slot) then return slot end
+  end
+  return nil
+end
+
+function Compat.PlaceBagItemOnActionBar(bag, slot, itemID)
+  if Compat.InCombat() then return "combat" end
+  if type(GetCursorInfo) == "function" then
+    local cursorType = GetCursorInfo()
+    if cursorType then return "cursor" end
+  end
+  local existing = itemID and Compat.FindItemActionSlot(itemID)
+  if existing then return "already", existing end
+  local target = Compat.FindEmptyActionSlot()
+  if not target then return "full" end
+  Compat.PickupBagItem(bag, slot)
+  if type(CursorHasItem) ~= "function" or not CursorHasItem() then return "fail" end
+  if type(PlaceAction) ~= "function" then return "fail" end
+  if not pcall(PlaceAction, target) then return "fail" end
+  if type(GetActionInfo) == "function" then
+    local actionType, actionID = GetActionInfo(target)
+    if actionType == "item" and (not itemID or actionID == itemID) then return "bound", target end
+  end
+  if type(CursorHasItem) == "function" and not CursorHasItem() then return "bound", target end
+  return "fail"
+end
+
 function Compat.SplitBagItem(bag, slot, count)
   if type(C_Container) == "table" and type(C_Container.SplitContainerItem) == "function" then
     return C_Container.SplitContainerItem(bag, slot, count)
