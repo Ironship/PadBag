@@ -513,6 +513,7 @@ function Settings:ApplyStandaloneScale()
   if not w then return end
   local scale = math.max(0.75, math.min(1.35, (ns.db and ns.db.panelScale or 100) / 100))
   w:SetScale(scale)
+  if ns.Compat and ns.Compat.ApplyWindowTheme then ns.Compat.ApplyWindowTheme(w) end
 end
 
 function Settings:UpdateInputHints()
