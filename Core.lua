@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.22"
+ns.VERSION = "0.1.28"
 
 local DEFAULTS = {
   enabled = true,
@@ -676,6 +676,7 @@ end
 _G.PadBagAPI = {
   Open = function(yieldPad)
     ensureDB()
+    if not (ns.db and ns.db.enabled) then return end
     if ns.Panel and ns.Panel.Show then
       ns.Panel:Show(false, yieldPad)
     end
@@ -689,6 +690,17 @@ _G.PadBagAPI = {
   end,
   IsShown = function()
     return ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() == true or false
+  end,
+  IsEnabled = function()
+    ensureDB()
+    return ns.db and ns.db.enabled == true
+  end,
+  IsReplacing = function()
+    ensureDB()
+    if type(_G.Baganator) == "table" then return false end
+    if not (ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false) then return false end
+    if ns.Panel and ns.Panel.showingBlizzard then return false end
+    return true
   end,
   GetCachedItems = function(charName)
     return ns.GetCachedBagItems(charName)

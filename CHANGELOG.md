@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.28
+
+- **Companion API (`IsEnabled` / `IsReplacing`)**:
+  - Exposed `PadBagAPI.IsEnabled()` and `PadBagAPI.IsReplacing()` and guarded `PadBagAPI.Open` on `db.enabled`, so PadMail accurately detects whether PadBag is managing bags vs. disabled / Blizzard UI fallback when auto-opening bags at the mailbox.
+
 ## 0.1.27
 
 - **Reliable Right-Click Attach to PadMail Send Tab**:
