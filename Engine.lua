@@ -653,13 +653,18 @@ function Engine:ContextTransfer(bag, slot)
     end
     return false
   end
-  if ctx == "mail" and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
-      and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+  local padMailShown = type(_G.PadMailAPI) == "table"
+    and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
+    and (type(_G.PadMailAPI.IsShown) ~= "function" or _G.PadMailAPI.IsShown() == true)
+  if ctx == "mail" and padMailShown and type(_G.PadMailAPI.AttachBagSlot) == "function" then
     if type(_G.PadMailAPI.IsSendTabOpen) == "function" and not _G.PadMailAPI.IsSendTabOpen() then
       return false
     end
     local ok, attached = pcall(_G.PadMailAPI.AttachBagSlot, bag, slot)
     return ok and attached == true
+  end
+  if ctx == "mail" and not (type(_G.SendMailFrame) == "table" and _G.SendMailFrame:IsShown()) then
+    return false
   end
   if ctx == "merchant" or ctx == "bank" or ctx == "mail" or ctx == "trade" then
     ns.Compat.UseBagItemUnsafe(bag, slot)

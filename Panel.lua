@@ -1374,11 +1374,12 @@ function Panel:OpenItemMenu(rec, anchorNode)
   }
 
   local ctx = ns.Compat.GetInteractionContext()
+  local padMailShown = type(_G.PadMailAPI) == "table"
+    and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
+    and (type(_G.PadMailAPI.IsShown) ~= "function" or _G.PadMailAPI.IsShown() == true)
   local mailCanAttach = (ctx == "mail") and (
-    (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
-      and type(_G.PadMailAPI.IsSendTabOpen) == "function" and _G.PadMailAPI.IsSendTabOpen())
-    or (not (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen())
-      and type(_G.SendMailFrame) == "table" and _G.SendMailFrame:IsShown())
+    (padMailShown and type(_G.PadMailAPI.IsSendTabOpen) == "function" and _G.PadMailAPI.IsSendTabOpen())
+    or ((not padMailShown) and type(_G.SendMailFrame) == "table" and _G.SendMailFrame:IsShown())
   )
   if ctx == "merchant" or ctx == "bank" or ctx == "trade" or mailCanAttach then
     local lblKey = ctx == "merchant" and "menuSell" or (ctx == "bank" and "menuDeposit" or (ctx == "mail" and "menuAttach" or "menuTrade"))
@@ -1735,13 +1736,41 @@ local function buildBagsHero(heroPane, topBar)
   ui.slots = {}
   local slotSeq = 0
 
+  local function isPadMailSendActive()
+    if type(_G.PadMailAPI) ~= "table" or type(_G.PadMailAPI.IsSendTabOpen) ~= "function" then
+      return false
+    end
+    if type(_G.PadMailAPI.IsShown) == "function" then
+      local okS, shown = pcall(_G.PadMailAPI.IsShown)
+      if not (okS and shown == true) then return false end
+    end
+    local ok, open = pcall(_G.PadMailAPI.IsSendTabOpen)
+    return ok and open == true
+  end
+
   local function isMailSendActive()
-    if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsSendTabOpen) == "function" then
-      local ok, open = pcall(_G.PadMailAPI.IsSendTabOpen)
-      if ok and open == true then return true end
+    if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsShown) == "function" then
+      local okS, shown = pcall(_G.PadMailAPI.IsShown)
+      if okS and shown == true then
+        return isPadMailSendActive()
+      end
+    elseif isPadMailSendActive() then
+      return true
     end
     return type(_G.SendMailFrame) == "table" and type(_G.SendMailFrame.IsVisible) == "function"
       and _G.SendMailFrame:IsVisible() == true
+  end
+
+  local function restoreNativeSlotClicks(selfBtn)
+    if not selfBtn or not selfBtn._pbRestoreClicks then return end
+    selfBtn._pbRestoreClicks = nil
+    if not ns.Compat.InCombat() then
+      pcall(selfBtn.RegisterForClicks, selfBtn, "LeftButtonUp", "RightButtonUp")
+      if Panel._pbPendingRestoreClicks then Panel._pbPendingRestoreClicks[selfBtn] = nil end
+    else
+      Panel._pbPendingRestoreClicks = Panel._pbPendingRestoreClicks or {}
+      Panel._pbPendingRestoreClicks[selfBtn] = true
+    end
   end
 
   local function createBagSlot(bagID, slotIdx)
@@ -1891,15 +1920,7 @@ local function buildBagsHero(heroPane, topBar)
         s:HookScript("OnDragStart", function() Panel:SetActionCursor(nil); Panel:RequestRefresh() end)
         s:HookScript("OnReceiveDrag", function() Panel:RequestRefresh() end)
         s:HookScript("OnMouseUp", function(selfBtn, mouseBtn)
-          if selfBtn._pbRestoreClicks then
-            selfBtn._pbRestoreClicks = nil
-            if not ns.Compat.InCombat() then
-              pcall(selfBtn.RegisterForClicks, selfBtn, "LeftButtonUp", "RightButtonUp")
-              if Panel._pbPendingRestoreClicks == selfBtn then Panel._pbPendingRestoreClicks = nil end
-            else
-              Panel._pbPendingRestoreClicks = selfBtn
-            end
-          end
+          restoreNativeSlotClicks(selfBtn)
           local rec = selfBtn.pbRec
           local over = type(selfBtn.IsMouseOver) ~= "function" or selfBtn:IsMouseOver()
           if selfBtn._pbAltMenuPending then
@@ -1917,24 +1938,28 @@ local function buildBagsHero(heroPane, topBar)
             end
             return
           end
+          if selfBtn._pbMailAttachPending then
+            selfBtn._pbMailAttachPending = nil
+            if mouseBtn == "RightButton" and over and rec and not rec.empty and not ns.Compat.InCombat()
+                and isPadMailSendActive()
+                and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+              pcall(_G.PadMailAPI.AttachBagSlot, rec.bag, rec.slot)
+              Panel:RequestRefresh()
+            end
+            return
+          end
           if mouseBtn == "MiddleButton" and over and rec and not rec.empty and not ns.Compat.InCombat() then
             Panel:OpenItemMenu(rec, selfBtn)
           end
         end)
-        s:HookScript("OnClick", function(selfBtn, mouseBtn)
+        s:HookScript("OnHide", function(selfBtn)
+          selfBtn._pbAltMenuPending = nil
+          selfBtn._pbAltTransferPending = nil
+          selfBtn._pbMailAttachPending = nil
+          restoreNativeSlotClicks(selfBtn)
+        end)
+        s:HookScript("OnClick", function(selfBtn)
           if selfBtn.pbBag == nil or selfBtn.pbSlot == nil then return end
-          local rec = selfBtn.pbRec
-          local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
-          if mouseBtn == "RightButton" and not altHeld and rec and not rec.empty
-              and not ns.Compat.InCombat() and isMailSendActive()
-              and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
-            -- Fallback if Blizzard's hidden SendMailFrame did not consume the right-click:
-            -- only attach when the exact same item is still sitting unlocked in the slot.
-            local cur = ns.Compat.GetBagItemInfo(rec.bag, rec.slot)
-            if cur and cur.itemID == rec.itemID and not cur.locked then
-              pcall(_G.PadMailAPI.AttachBagSlot, rec.bag, rec.slot)
-            end
-          end
           Panel:RequestRefresh()
         end)
       end
@@ -2030,11 +2055,22 @@ local function buildBagsHero(heroPane, topBar)
                 return
               end
             end
+          elseif not altHeld and mouseBtn == "RightButton" and rec and not rec.empty
+              and isPadMailSendActive()
+              and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+            -- Suppress Blizzard's RightButton OnClick so right-clicking a bag item while PadMail's
+            -- Send tab is open ALWAYS attaches directly without UseContainerItem trying to equip/use it!
+            if type(_G.PadMailAPI.SyncSendFrame) == "function" then
+              pcall(_G.PadMailAPI.SyncSendFrame)
+            end
+            selfBtn._pbMailAttachPending = true
+            selfBtn._pbRestoreClicks = true
+            pcall(selfBtn.RegisterForClicks, selfBtn, "LeftButtonUp")
+            return
           end
         end
         if mouseBtn == "RightButton" and not ns.Compat.InCombat()
-            and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsSendTabOpen) == "function"
-            and _G.PadMailAPI.IsSendTabOpen() == true
+            and isPadMailSendActive()
             and type(_G.PadMailAPI.SyncSendFrame) == "function" then
           pcall(_G.PadMailAPI.SyncSendFrame)
         end
@@ -4713,7 +4749,11 @@ end
 
 function Panel:OnLeaveCombat()
   if self._pbPendingRestoreClicks then
-    pcall(self._pbPendingRestoreClicks.RegisterForClicks, self._pbPendingRestoreClicks, "LeftButtonUp", "RightButtonUp")
+    for btn in pairs(self._pbPendingRestoreClicks) do
+      if type(btn) == "table" and type(btn.RegisterForClicks) == "function" then
+        pcall(btn.RegisterForClicks, btn, "LeftButtonUp", "RightButtonUp")
+      end
+    end
     self._pbPendingRestoreClicks = nil
   end
   if not self.frame then

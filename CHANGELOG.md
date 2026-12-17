@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.30
+
+- **Prevent Right-Click Equip / Consume While PadMail Send Tab Is Open**:
+  - When PadMail is open on its Send tab, Right-Clicking a live `ContainerFrameItemButtonTemplate` bag slot now suppresses Blizzard's native `RightButtonUp` `OnClick` (`UseContainerItem`) on `OnMouseDown` and attaches directly via `PadMailAPI.AttachBagSlot` on `OnMouseUp` (matching `Alt+Right-Click`), eliminating the race where Blizzard first tried to equip BoE gear or asynchronously consumed scrolls/potions before PadBag attached them.
+  - Restored suppressed slot click registrations on `OnHide` and across multiple pending buttons on combat end, and gated `isPadMailSendActive` / `ContextTransfer` on `PadMailAPI.IsShown()` so switching back to Blizzard's Mail UI behaves cleanly.
+
 ## 0.1.29
 
 - **Buttons, Item Menu & Settings Audit Fixes**:
