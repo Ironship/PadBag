@@ -715,13 +715,17 @@ function Panel:SuppressBlizzardBags(suppress)
 end
 
 function Panel:SwitchToBlizzardUI()
+  if ns.Compat.InCombat() then
+    ns.Print(ns.L("chatCombatBlocked"))
+    return
+  end
   self.showingBlizzard = true
   self:Hide()
   self:SuppressBlizzardBags(false)
   ensureReturnBtnHooks()
   -- Never call OpenAllBags() from addon code in Gamepad Mode: doing so taints
   -- Blizzard's FrameControlsManager / InputBindingManager (SetPreferredGamepadInteractTarget).
-  if not ns.Compat.InCombat() and not ns.Compat.IsGamepadMode() and type(OpenAllBags) == "function" then
+  if not ns.Compat.IsGamepadMode() and type(OpenAllBags) == "function" then
     self._internalToggle = true
     pcall(OpenAllBags)
     self._internalToggle = false
@@ -1370,7 +1374,13 @@ function Panel:OpenItemMenu(rec, anchorNode)
   }
 
   local ctx = ns.Compat.GetInteractionContext()
-  if ctx == "merchant" or ctx == "bank" or ctx == "mail" or ctx == "trade" then
+  local mailCanAttach = (ctx == "mail") and (
+    (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
+      and type(_G.PadMailAPI.IsSendTabOpen) == "function" and _G.PadMailAPI.IsSendTabOpen())
+    or (not (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen())
+      and type(_G.SendMailFrame) == "table" and _G.SendMailFrame:IsShown())
+  )
+  if ctx == "merchant" or ctx == "bank" or ctx == "trade" or mailCanAttach then
     local lblKey = ctx == "merchant" and "menuSell" or (ctx == "bank" and "menuDeposit" or (ctx == "mail" and "menuAttach" or "menuTrade"))
     actions[#actions + 1] = {
       text = "|cffffd200" .. ns.L(lblKey) .. "|r",
@@ -1469,6 +1479,15 @@ function Panel:OpenItemMenu(rec, anchorNode)
         Panel.deleteArmedUntil = now + 4.0
         ns.Compat.PlaySound("warn")
         Panel:OpenItemMenu(rec, anchorNode)
+        ns.ScheduleOnce("pb_del_disarm", 4.05, function()
+          if Panel.deleteArmedKey == delKey and GetTime() >= (Panel.deleteArmedUntil or 0) then
+            Panel.deleteArmedKey = nil
+            Panel.deleteArmedUntil = 0
+            if Panel.itemMenu and Panel.itemMenu:IsShown() and Panel.itemMenu.pbRec == rec then
+              Panel:OpenItemMenu(rec, anchorNode)
+            end
+          end
+        end)
       end
     end,
   }
@@ -1766,7 +1785,13 @@ local function buildBagsHero(heroPane, topBar)
     s.pbNativeContainer = nativeContainer
     if type(s.SetID) == "function" then s:SetID(slotIdx) end
     s:SetSize(38, 38)
-    s:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+    -- Never register MiddleButtonUp on native ContainerFrameItemButtonTemplate so Middle-Click
+    -- never falls into Blizzard's non-LeftButton UseContainerItem branch; handled in OnMouseUp.
+    if nativeContainer then
+      s:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    else
+      s:RegisterForClicks("LeftButtonUp", "RightButtonUp", "MiddleButtonUp")
+    end
     s:RegisterForDrag("LeftButton")
 
     if nativeContainer then
@@ -1865,15 +1890,41 @@ local function buildBagsHero(heroPane, topBar)
       if type(s.HookScript) == "function" then
         s:HookScript("OnDragStart", function() Panel:SetActionCursor(nil); Panel:RequestRefresh() end)
         s:HookScript("OnReceiveDrag", function() Panel:RequestRefresh() end)
+        s:HookScript("OnMouseUp", function(selfBtn, mouseBtn)
+          if selfBtn._pbRestoreClicks then
+            selfBtn._pbRestoreClicks = nil
+            if not ns.Compat.InCombat() then
+              pcall(selfBtn.RegisterForClicks, selfBtn, "LeftButtonUp", "RightButtonUp")
+              if Panel._pbPendingRestoreClicks == selfBtn then Panel._pbPendingRestoreClicks = nil end
+            else
+              Panel._pbPendingRestoreClicks = selfBtn
+            end
+          end
+          local rec = selfBtn.pbRec
+          local over = type(selfBtn.IsMouseOver) ~= "function" or selfBtn:IsMouseOver()
+          if selfBtn._pbAltMenuPending then
+            selfBtn._pbAltMenuPending = nil
+            if mouseBtn == "RightButton" and over and rec and not rec.empty and not ns.Compat.InCombat() then
+              Panel:OpenItemMenu(rec, selfBtn)
+            end
+            return
+          end
+          if selfBtn._pbAltTransferPending then
+            selfBtn._pbAltTransferPending = nil
+            if mouseBtn == "LeftButton" and over and rec and not rec.empty and not ns.Compat.InCombat() then
+              ns.Engine:ContextTransfer(rec.bag, rec.slot)
+              Panel:RequestRefresh()
+            end
+            return
+          end
+          if mouseBtn == "MiddleButton" and over and rec and not rec.empty and not ns.Compat.InCombat() then
+            Panel:OpenItemMenu(rec, selfBtn)
+          end
+        end)
         s:HookScript("OnClick", function(selfBtn, mouseBtn)
           if selfBtn.pbBag == nil or selfBtn.pbSlot == nil then return end
           local rec = selfBtn.pbRec
           local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
-          if (mouseBtn == "MiddleButton" or (mouseBtn == "RightButton" and altHeld))
-              and rec and not rec.empty and not ns.Compat.InCombat() then
-            Panel:OpenItemMenu(rec, selfBtn)
-            return
-          end
           if mouseBtn == "RightButton" and not altHeld and rec and not rec.empty
               and not ns.Compat.InCombat() and isMailSendActive()
               and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
@@ -1883,10 +1934,6 @@ local function buildBagsHero(heroPane, topBar)
             if cur and cur.itemID == rec.itemID and not cur.locked then
               pcall(_G.PadMailAPI.AttachBagSlot, rec.bag, rec.slot)
             end
-          end
-          if mouseBtn == "LeftButton" and rec and not rec.empty and altHeld and not ns.Compat.InCombat() then
-            if type(ClearCursor) == "function" then pcall(ClearCursor) end
-            ns.Engine:ContextTransfer(rec.bag, rec.slot)
           end
           Panel:RequestRefresh()
         end)
@@ -1961,8 +2008,30 @@ local function buildBagsHero(heroPane, topBar)
     s.UpdateTooltip = onSlotEnter
     s:SetScript("OnLeave", onSlotLeave)
     if type(s.HookScript) == "function" then
-      s:HookScript("OnMouseDown", function(_, mouseBtn)
+      s:HookScript("OnMouseDown", function(selfBtn, mouseBtn)
         if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+        if selfBtn.pbNativeContainer and not ns.Compat.InCombat() then
+          local rec = selfBtn.pbRec
+          local altHeld = type(IsAltKeyDown) == "function" and IsAltKeyDown()
+          if altHeld and rec and not rec.empty then
+            if mouseBtn == "RightButton" then
+              -- Suppress Blizzard's RightButton OnClick so Alt+Right-Click opens Item Menu without UseContainerItem!
+              selfBtn._pbAltMenuPending = true
+              selfBtn._pbRestoreClicks = true
+              pcall(selfBtn.RegisterForClicks, selfBtn, "LeftButtonUp")
+              return
+            elseif mouseBtn == "LeftButton" then
+              local ctx = ns.Compat.GetInteractionContext()
+              if ctx == "merchant" or ctx == "bank" or ctx == "trade" or (ctx == "mail" and isMailSendActive()) then
+                -- Suppress Blizzard's LeftButton OnClick so Alt+Left-Click transfers cleanly without cursor swap.
+                selfBtn._pbAltTransferPending = true
+                selfBtn._pbRestoreClicks = true
+                pcall(selfBtn.RegisterForClicks, selfBtn, "RightButtonUp")
+                return
+              end
+            end
+          end
+        end
         if mouseBtn == "RightButton" and not ns.Compat.InCombat()
             and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsSendTabOpen) == "function"
             and _G.PadMailAPI.IsSendTabOpen() == true
@@ -2024,6 +2093,20 @@ local function buildBagsHero(heroPane, topBar)
     b.free = setShadow(ns.Fonts:String(b, "OVERLAY", "DisableSmall"))
     b.free:SetPoint("BOTTOM", 0, 3)
     b.free:SetTextColor(unpack(COLOR.cream))
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart", function(selfBtn)
+      if selfBtn.pbInvSlotID and not ns.Compat.InCombat() and type(PickupBagFromSlot) == "function" then
+        pcall(PickupBagFromSlot, selfBtn.pbInvSlotID)
+        Panel:RequestRefresh()
+      end
+    end)
+    b:SetScript("OnReceiveDrag", function(selfBtn)
+      if selfBtn.pbInvSlotID and not ns.Compat.InCombat() and type(PickupInventoryItem) == "function" then
+        pcall(PickupInventoryItem, selfBtn.pbInvSlotID)
+        ns.Compat.PlaySound("click")
+        Panel:RequestRefresh()
+      end
+    end)
     b:SetScript("OnClick", function(selfBtn)
       if selfBtn.pbBagID == nil then return end
       if type(CursorHasItem) == "function" and CursorHasItem() and selfBtn.pbInvSlotID and not ns.Compat.InCombat() then
@@ -2177,6 +2260,11 @@ local function buildAltsPanes(leftPane, rightPane)
   -- LEFT: Realm Characters List (swaps with inline Cached Alt Bag / Cross-Source Browser)
   local charListBox = CreateFrame("Frame", nil, leftPane)
   charListBox:SetAllPoints(leftPane)
+  charListBox:EnableMouseWheel(true)
+  charListBox:SetScript("OnMouseWheel", function(_, delta)
+    Panel.charListPage = math.max(1, (Panel.charListPage or 1) + ((delta or 0) > 0 and -1 or 1))
+    Panel:Refresh()
+  end)
   ui.charListBox = charListBox
 
   charListBox.head = makeSection(charListBox, ns.L("secRealmChars"))
@@ -2203,6 +2291,25 @@ local function buildAltsPanes(leftPane, rightPane)
     r:SetPoint("TOPRIGHT", charListBox.head, "BOTTOMRIGHT", 0, -(4 + (i - 1) * 48))
     charListBox.rows[i] = r
   end
+
+  local cpager = CreateFrame("Frame", nil, charListBox)
+  cpager:SetHeight(24)
+  cpager:SetPoint("BOTTOMLEFT", 0, 0)
+  cpager:SetPoint("BOTTOMRIGHT", 0, 0)
+  cpager.prevBtn = makeWoWButton(cpager, 76, 22, ns.L("btnPrev"), function()
+    Panel.charListPage = math.max(1, (Panel.charListPage or 1) - 1)
+    Panel:Refresh()
+  end)
+  cpager.prevBtn:SetPoint("LEFT", 0, 0)
+  cpager.nextBtn = makeWoWButton(cpager, 76, 22, ns.L("btnNext"), function()
+    Panel.charListPage = (Panel.charListPage or 1) + 1
+    Panel:Refresh()
+  end)
+  cpager.nextBtn:SetPoint("RIGHT", 0, 0)
+  cpager.label = ns.Fonts:Ink(cpager, "OVERLAY", "NormalSmall")
+  cpager.label:SetPoint("CENTER", cpager, "CENTER", 0, 0)
+  cpager:Hide()
+  charListBox.pager = cpager
 
   -- Inline Alt Cached Bag / Cross-Source Viewer
   local altView = CreateFrame("Frame", nil, leftPane)
@@ -2234,6 +2341,7 @@ local function buildAltsPanes(leftPane, rightPane)
   sBox:SetHeight(22)
   sBox:SetPoint("TOPLEFT", altView.backBtn, "TOPRIGHT", 6, 0)
   sBox:SetPoint("TOPRIGHT", altView, "TOPRIGHT", 0, 0)
+  ui.altSearchBox = sBox
   ui.altSearchEdit = sEdit
 
   local altFilterBar = CreateFrame("Frame", nil, altView)
@@ -2748,14 +2856,27 @@ function Panel:LayoutPanes(displayEntries, groups)
     tostring(ns.db and ns.db.groupByCategory == true))
 
   if self.stableCfgSig ~= cfgSig or not self.stableWinW then
-    local w, h, c, sz = self:ComputeStableSize(fullCap, isUnfilteredAll and measuredGroupH or nil)
+    local w, h, c, sz
+    if isUnfilteredAll and measuredGroupH then
+      local gW = cols * slotSz + (cols - 1) * gap
+      w = math.max(584, gW + 8) + 36
+      h = math.max(388, topBarH + measuredGroupH + footerH) + 124
+      c, sz = cols, slotSz
+    else
+      w, h, c, sz = self:ComputeStableSize(fullCap, nil)
+    end
     self.stableCfgSig = cfgSig
     self.stableWinW = w
     self.stableWinH = h
     self.stableCols = c
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
+    local gW = cols * slotSz + (cols - 1) * gap
+    local needW = math.max(584, gW + 8) + 36
     local needH = math.max(512, topBarH + measuredGroupH + footerH + 124)
+    if needW > self.stableWinW then
+      self.stableWinW = needW
+    end
     if needH > self.stableWinH then
       self.stableWinH = needH
     end
@@ -3729,10 +3850,13 @@ function Panel:UpdateTrayText()
   local isSet = self.activeTab == "settings"
   local hasPadBank = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.Toggle) == "function"
 
+  local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
+  local hideStatsForReset = (not running) and isSet and resetArmed
+
   self.tray.bar:SetShown(running)
   self.tray.stopBtn:SetShown(running)
-  if self.tray.statsLeft then self.tray.statsLeft:SetShown(not running) end
-  if self.tray.statsRight then self.tray.statsRight:SetShown(not running) end
+  if self.tray.statsLeft then self.tray.statsLeft:SetShown((not running) and (not hideStatsForReset)) end
+  if self.tray.statsRight then self.tray.statsRight:SetShown((not running) and (not hideStatsForReset)) end
   self.tray.status:SetShown(not running)
   self.tray.blizzBtn:SetShown(not running)
   self.tray.resetBtn:SetShown((not running) and isSet)
@@ -3744,7 +3868,7 @@ function Panel:UpdateTrayText()
     self.tray.statsRight:SetPoint("RIGHT", rightAnchor, "LEFT", -10, 0)
   end
   self.tray.status:ClearAllPoints()
-  if self.tray.statsLeft and self.tray.statsRight then
+  if (not hideStatsForReset) and self.tray.statsLeft and self.tray.statsRight then
     self.tray.status:SetPoint("LEFT", self.tray.statsLeft, "RIGHT", 10, 0)
     self.tray.status:SetPoint("RIGHT", self.tray.statsRight, "LEFT", -10, 0)
   else
@@ -3760,7 +3884,6 @@ function Panel:UpdateTrayText()
     return
   end
 
-  local resetArmed = ns.Settings and ns.Settings.IsResetArmed and ns.Settings:IsResetArmed() or false
   self.tray.resetBtn:SetText(resetArmed and ns.L("resetArmedBtn") or ns.L("btnReset"))
   self.tray.blizzBtn:SetText(ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Gear_01", 15))
   self.tray.blizzBtn.pbTip = ns.L("btnBlizzardUI")
@@ -4158,6 +4281,9 @@ function Panel:Refresh()
 
     if viewingAlt then self:LayoutPanes() end
 
+    if ui.altSearchBox and ui.altSearchBox.placeholder then
+      ui.altSearchBox.placeholder:SetText(ns.L("searchPlaceholder"))
+    end
     if not viewingAlt then
       ui.charListBox.head.label:SetText(ns.L("secRealmChars"))
       local chars, totalGold = ns.GetRealmCharacters()
@@ -4173,9 +4299,12 @@ function Panel:Refresh()
         }
       end
       for _, c in ipairs(chars) do display[#display + 1] = c end
+      local maxCP = math.max(1, math.ceil(#display / ALTS_PER_PAGE))
+      self.charListPage = math.max(1, math.min(maxCP, self.charListPage or 1))
+      local cStart = (self.charListPage - 1) * ALTS_PER_PAGE
       for i = 1, ALTS_PER_PAGE do
         local r = ui.charListBox.rows[i]
-        local c = display[i]
+        local c = display[cStart + i]
         if c then
           r.pbCharData = c
           r.pbPadFocus = true
@@ -4202,6 +4331,15 @@ function Panel:Refresh()
           r.pbCharData = nil
           r:Hide()
         end
+      end
+      local cp = ui.charListBox.pager
+      if cp then
+        cp:SetShown(maxCP > 1)
+        cp.prevBtn:SetText(ns.L("btnPrev"))
+        cp.nextBtn:SetText(ns.L("btnNext"))
+        cp.prevBtn:SetEnabled(self.charListPage > 1)
+        cp.nextBtn:SetEnabled(self.charListPage < maxCP)
+        cp.label:SetText(string.format("%d / %d", self.charListPage, maxCP))
       end
     else
       local c = self.selectedAlt
@@ -4534,6 +4672,9 @@ function Panel:OpenAuto(reason)
   self.lastAutoAt = GetTime()
   local yieldPad = ns.Compat.IsGamepadMode() and (reason == "merchant" or reason == "bank" or reason == "mail" or reason == "trade" or reason == "ah")
   if self.frame and self.frame:IsShown() then
+    if next(self.autoReasons) ~= nil then
+      self.autoReasons[reason] = true
+    end
     self:ApplyPosition()
     if yieldPad and not ns.Compat.InCombat() then self:SetCompanionFocus(true, true) end
     return
@@ -4557,7 +4698,9 @@ end
 function Panel:OnEnterCombat()
   if type(GetCurrentKeyBoardFocus) == "function" then
     local focus = GetCurrentKeyBoardFocus()
-    if focus and ((self.bagsUI and focus == self.bagsUI.searchEdit) or (self.altsUI and focus == self.altsUI.altSearchEdit)) then
+    if focus and ((self.bagsUI and focus == self.bagsUI.searchEdit)
+        or (self.altsUI and focus == self.altsUI.altSearchEdit)
+        or (self.searchUI and focus == self.searchUI.searchEdit)) then
       if type(focus.ClearFocus) == "function" then pcall(focus.ClearFocus, focus) end
     end
   end
@@ -4569,6 +4712,10 @@ function Panel:OnEnterCombat()
 end
 
 function Panel:OnLeaveCombat()
+  if self._pbPendingRestoreClicks then
+    pcall(self._pbPendingRestoreClicks.RegisterForClicks, self._pbPendingRestoreClicks, "LeftButtonUp", "RightButtonUp")
+    self._pbPendingRestoreClicks = nil
+  end
   if not self.frame then
     self:Create()
   end

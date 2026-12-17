@@ -446,10 +446,22 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       get = function() return ns.db and ns.db.autoOpenMerchant ~= false end,
       set = function(v) ns.Set("autoOpenMerchant", v) end },
     { kind = "toggle", key = "setAutoOpenBank",
-      get = function() return ns.db and ns.db.autoOpenBank ~= false end,
+      get = function()
+        if type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.IsEnabled) == "function" and _G.PadBankAPI.IsEnabled()
+            and type(_G.PadBankAPI.GetAutoOpenBags) == "function" then
+          return _G.PadBankAPI.GetAutoOpenBags()
+        end
+        return ns.db and ns.db.autoOpenBank ~= false
+      end,
       set = function(v) ns.Set("autoOpenBank", v) end },
     { kind = "toggle", key = "setAutoOpenMail",
-      get = function() return ns.db and ns.db.autoOpenMail == true end,
+      get = function()
+        if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsEnabled) == "function" and _G.PadMailAPI.IsEnabled()
+            and type(_G.PadMailAPI.GetAutoOpenBags) == "function" then
+          return _G.PadMailAPI.GetAutoOpenBags()
+        end
+        return ns.db and ns.db.autoOpenMail == true
+      end,
       set = function(v) ns.Set("autoOpenMail", v) end },
     { kind = "toggle", key = "setAutoOpenAH",
       get = function() return ns.db and ns.db.autoOpenAH == true end,

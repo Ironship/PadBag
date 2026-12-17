@@ -581,6 +581,7 @@ function Engine:StartSort()
     ns.Compat.SortBagsNative()
     self.lastSummary = ns.L("statusSorted")
     self.statusText = self.lastSummary
+    if ns.db and ns.db.printSummary then ns.Print(self.lastSummary) end
     ns.Compat.PlaySound("done")
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
@@ -610,6 +611,7 @@ function Engine:SellJunk(isAuto)
   if count <= 0 then
     if not isAuto then
       self.statusText = ns.L("statusNoJunk")
+      self.lastSummary = self.statusText
       ns.Print(ns.L("statusNoJunk"))
       if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     end
@@ -618,6 +620,7 @@ function Engine:SellJunk(isAuto)
   if ns.Compat.GetInteractionContext() ~= "merchant" then
     local msg = ns.L("statusJunkPreview", count, ns.Compat.FormatMoney(val))
     self.statusText = msg
+    self.lastSummary = msg
     ns.Print(msg)
     if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
     return false
@@ -641,18 +644,22 @@ end
 function Engine:ContextTransfer(bag, slot)
   if ns.Compat.InCombat() then return false end
   local ctx = ns.Compat.GetInteractionContext()
-  if ctx == "bank" and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.DepositBagSlot) == "function" then
+  if ctx == "bank" and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.IsLiveOpen) == "function" and _G.PadBankAPI.IsLiveOpen()
+      and type(_G.PadBankAPI.DepositBagSlot) == "function" then
     local ok, moved = pcall(_G.PadBankAPI.DepositBagSlot, bag, slot)
     if ok and moved then
       ns.Compat.PlaySound("click")
       return true
     end
+    return false
   end
-  if ctx == "mail" and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
-    local ok, attached = pcall(_G.PadMailAPI.AttachBagSlot, bag, slot)
-    if ok and attached then
-      return true
+  if ctx == "mail" and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
+      and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+    if type(_G.PadMailAPI.IsSendTabOpen) == "function" and not _G.PadMailAPI.IsSendTabOpen() then
+      return false
     end
+    local ok, attached = pcall(_G.PadMailAPI.AttachBagSlot, bag, slot)
+    return ok and attached == true
   end
   if ctx == "merchant" or ctx == "bank" or ctx == "mail" or ctx == "trade" then
     ns.Compat.UseBagItemUnsafe(bag, slot)

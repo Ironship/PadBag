@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.28"
+ns.VERSION = "0.1.29"
 
 local DEFAULTS = {
   enabled = true,
@@ -38,7 +38,7 @@ local DEFAULTS = {
   theme = "classic",        -- "classic" | "modern" | "transparent" | "midnight"
   bagCols = 12,             -- 8..16 columns in dynamic bag grid
   slotSize = 38,            -- 32..48 px slot size
-  panelAlpha = 94,          -- 15..100 (%)
+  panelAlpha = 95,          -- 15..100 (%)
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
@@ -227,6 +227,18 @@ function ns.Set(key, value)
     if not value and ns.Panel and ns.Panel.SuppressBlizzardBags then
       ns.Panel:SuppressBlizzardBags(false)
     end
+  elseif key == "autoOpenBank" then
+    if not ns._syncingCompanionAutoOpen and type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.SetAutoOpenBags) == "function" then
+      ns._syncingCompanionAutoOpen = true
+      pcall(_G.PadBankAPI.SetAutoOpenBags, value == true)
+      ns._syncingCompanionAutoOpen = nil
+    end
+  elseif key == "autoOpenMail" then
+    if not ns._syncingCompanionAutoOpen and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.SetAutoOpenBags) == "function" then
+      ns._syncingCompanionAutoOpen = true
+      pcall(_G.PadMailAPI.SetAutoOpenBags, value == true)
+      ns._syncingCompanionAutoOpen = nil
+    end
   end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
@@ -248,6 +260,13 @@ function ns.ResetDefaults()
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
   if ns.Panel and ns.Panel.ApplySettings then ns.Panel:ApplySettings() end
+  if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.ApplyPosition then
+    ns.Panel:ApplyPosition()
+  end
+  if ns.Settings and ns.Settings.window and ns.Settings.window:IsShown() then
+    ns.Settings.window:ClearAllPoints()
+    ns.Settings.window:SetPoint("CENTER")
+  end
   if ns.Panel and ns.Panel.Refresh then ns.Panel:Refresh() end
   if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
   ns.UpdateInputHints()
@@ -714,6 +733,17 @@ _G.PadBagAPI = {
     if context == "bank" then return ns.db.autoOpenBank ~= false end
     if context == "mail" then return ns.db.autoOpenMail == true end
     return true
+  end,
+  SetAutoOpen = function(context, on)
+    ensureDB()
+    if ns._syncingCompanionAutoOpen then return end
+    ns._syncingCompanionAutoOpen = true
+    if context == "bank" then
+      ns.Set("autoOpenBank", on == true)
+    elseif context == "mail" then
+      ns.Set("autoOpenMail", on == true)
+    end
+    ns._syncingCompanionAutoOpen = nil
   end,
   SetPadActive = function(on)
     if not (ns.Panel and ns.Panel.frame) then return end

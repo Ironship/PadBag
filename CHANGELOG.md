@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.29
+
+- **Buttons, Item Menu & Settings Audit Fixes**:
+  - Fixed `Middle-Click` and `Alt+Right-Click` on live `ContainerFrameItemButtonTemplate` bag slots so opening the Item Actions menu no longer executes Blizzard's `UseContainerItem` first (and `Alt+Left-Click` transfers cleanly without cursor swap).
+  - Prevented `Engine:ContextTransfer` from falling through to `UseBagItemUnsafe` when `PadMail` or `PadBank` is live and declines a transfer (e.g. soulbound item or full bank/mail), hid *Attach to Mail* on Inbox tab, and routed Gamepad `[X]` through `PadMailAPI.AttachBagSlot` when `PadMail` is live.
+  - Synchronized `Auto-open at Bank` and `Auto-open at Mailbox` two-way with `PadBank` and `PadMail` (`PadBagAPI.SetAutoOpen`), fixed `groupByCategory = true` window width/height sizing so rows and rightmost columns never clip, added Prev/Next pagination + MouseWheel to the Alts character list, and added drag-and-drop to equipped bag bar slots.
+  - Guarded `SwitchToBlizzardUI()` in combat, displayed `SellJunk` preview / no-junk status in the bottom tray, stopped clipping the embedded Settings Reset warning, tracked overlapping `OpenAuto` contexts, cleared Global Search focus on combat start, auto-disarmed the 4s Delete confirm label, honored `printSummary` in native sort, relocalized the Alts search placeholder, aligned `panelAlpha` default to `95`, and removed the unimplemented `Ctrl+F` hint.
+
 ## 0.1.28
 
 - **Companion API (`IsEnabled` / `IsReplacing`)**:

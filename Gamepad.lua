@@ -208,9 +208,11 @@ function Gamepad:SyncSelectedSecureItem(node)
   local target = self:ActiveTarget()
   local isMain = target and ns.Panel and target == ns.Panel.frame and ns.Panel.activeTab == "bags" and not target.pbPopup
   local hasItem = isMain and node and node.pbLiveSlot and node.pbHasItem and node.pbBag ~= nil and node.pbSlot ~= nil
-  -- When PadBank is open, let Lua handle [X] smart bank deposit so items stack into bank cleanly.
+  -- When PadBank or PadMail is live, let Lua handle [X] smart deposit/attach cleanly instead of UseContainerItem.
   local ctx = ns.Compat.GetInteractionContext()
-  if hasItem and ctx ~= "bank" then
+  local padMailLive = (ctx == "mail") and type(_G.PadMailAPI) == "table"
+    and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen()
+  if hasItem and ctx ~= "bank" and not padMailLive then
     self.bridge:SetAttribute("selcanuse", "1")
     self.bridge:SetAttribute("selbag", node.pbBag)
     self.bridge:SetAttribute("selslot", node.pbSlot)
