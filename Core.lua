@@ -2,7 +2,9 @@
 local ADDON, ns = ...
 
 ns.ADDON = ADDON
-ns.VERSION = "0.1.29"
+ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
+  or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
+  or "0.1.31"
 
 local DEFAULTS = {
   enabled = true,
@@ -39,6 +41,9 @@ local DEFAULTS = {
   bagCols = 12,             -- 8..16 columns in dynamic bag grid
   slotSize = 38,            -- 32..48 px slot size
   panelAlpha = 95,          -- 15..100 (%)
+  fadeWhenMoving = true,    -- fade entire PadBag window while moving
+  fadeWhenMovingPct = 30,   -- 5..85 (% transparency added while moving)
+  dontFadeItemIcons = true, -- keep item icons at 100% opacity while window fades during movement
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
@@ -304,6 +309,8 @@ local registeredEvents = {
   "LOOT_CLOSED",
   "PLAYER_REGEN_DISABLED",
   "PLAYER_REGEN_ENABLED",
+  "PLAYER_STARTED_MOVING",
+  "PLAYER_STOPPED_MOVING",
   "INPUT_DEVICE_INTERFACE_TRANSITION",
   "GAME_PAD_ACTIVE_CHANGED",
   "LEARNED_SPELL_IN_TAB",
@@ -434,7 +441,20 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
+  if event == "PLAYER_STARTED_MOVING" then
+    ns.isPlayerMoving = true
+    if ns.Panel and ns.Panel.UpdateMoveFade then ns.Panel:UpdateMoveFade(false) end
+    return
+  end
+
+  if event == "PLAYER_STOPPED_MOVING" then
+    ns.isPlayerMoving = false
+    if ns.Panel and ns.Panel.UpdateMoveFade then ns.Panel:UpdateMoveFade(false) end
+    return
+  end
+
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
+    ns.isPlayerMoving = (type(IsPlayerMoving) == "function" and IsPlayerMoving() == true) or false
     ensureDB()
     ns.UpdateLanguage()
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end

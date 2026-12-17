@@ -506,9 +506,9 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setGroupByCategory",
       get = function() return ns.db and ns.db.groupByCategory == true end,
       set = function(v) ns.Set("groupByCategory", v) end },
-    { kind = "toggle", key = "setShowEmptySlots",
-      get = function() return ns.db and ns.db.showEmptySlots ~= false end,
-      set = function(v) ns.Set("showEmptySlots", v) end },
+    { kind = "toggle", key = "setHideEmptySlots",
+      get = function() return ns.db and ns.db.showEmptySlots == false end,
+      set = function(v) ns.Set("showEmptySlots", not (v == true)) end },
     { kind = "toggle", key = "setShowItemLevel",
       get = function() return ns.db and ns.db.showItemLevel ~= false end,
       set = function(v) ns.Set("showItemLevel", v) end },
@@ -565,23 +565,23 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       fmt = function() return string.format("%.2fs", ns.db and ns.db.sortInterval or 0.08) end },
   }
 
-  local ry = -16
+  local ry = -15
   for _, d in ipairs(rightDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(rightPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
-      or makeToggleRow(rightPane, 21, false, d.key, d.get, d.set)
+      and makeStepperRow(rightPane, 18, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      or makeToggleRow(rightPane, 18, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 23
+    ry = ry - 20
     view.rows[#view.rows + 1] = r
   end
 
-  ry = ry - 4
+  ry = ry - 2
   local secUI = makeSection(rightPane, ns.L("setSecAppearance"))
   secUI:SetPoint("TOPLEFT", 0, ry)
   secUI:SetPoint("TOPRIGHT", 0, ry)
   view.secUI = secUI
-  ry = ry - 16
+  ry = ry - 15
 
   local uiDefs = {
     { kind = "step", key = "setLanguage",
@@ -629,6 +629,16 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       get = function() return ns.db and ns.db.panelAlpha or 94 end,
       set = function(v) ns.Set("panelAlpha", math.max(15, math.min(100, v))) end,
       fmt = function(v) return tostring(v or (ns.db and ns.db.panelAlpha) or 94) .. "%" end },
+    { kind = "toggle", key = "setFadeWhenMoving",
+      get = function() return ns.db and ns.db.fadeWhenMoving ~= false end,
+      set = function(v) ns.Set("fadeWhenMoving", v) end },
+    { kind = "slider", key = "setFadeWhenMovingPct", min = 5, max = 85, stepV = 5,
+      get = function() return ns.db and tonumber(ns.db.fadeWhenMovingPct) or 30 end,
+      set = function(v) ns.Set("fadeWhenMovingPct", math.max(5, math.min(85, v))) end,
+      fmt = function(v) return tostring(v or (ns.db and tonumber(ns.db.fadeWhenMovingPct)) or 30) .. "%" end },
+    { kind = "toggle", key = "setDontFadeItemIcons",
+      get = function() return ns.db and ns.db.dontFadeItemIcons ~= false end,
+      set = function(v) ns.Set("dontFadeItemIcons", v) end },
     { kind = "step", key = "setBagCols",
       step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 12) + d))) end,
       canStep = function(d)
@@ -654,19 +664,19 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       set = function(v) ns.Set("playSound", v) end },
   }
 
-  -- 10 rows × 21px (23px pitch, 2px gap) ends at 333 / 390px, leaving 8px above 48px legendCard
+  -- 13 rows × 18px (20px pitch, 2px gap) ends at 350 / 390px, leaving clear space above 38px legendCard
   for _, d in ipairs(uiDefs) do
     local r
     if d.kind == "slider" then
-      r = makeSliderRow(rightPane, 21, d.key, d.min, d.max, d.stepV, d.get, d.set, d.fmt)
+      r = makeSliderRow(rightPane, 18, d.key, d.min, d.max, d.stepV, d.get, d.set, d.fmt)
     elseif d.kind == "step" then
-      r = makeStepperRow(rightPane, 21, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      r = makeStepperRow(rightPane, 18, d.key, d.step, d.fmt, d.canStep, d.pillW)
     else
-      r = makeToggleRow(rightPane, 21, false, d.key, d.get, d.set)
+      r = makeToggleRow(rightPane, 18, false, d.key, d.get, d.set)
     end
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 23
+    ry = ry - 20
     view.rows[#view.rows + 1] = r
   end
 
@@ -675,7 +685,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   if not okCard or type(card) ~= "table" then card = CreateFrame("Frame", nil, rightPane) end
   card:SetPoint("BOTTOMLEFT", 0, 1)
   card:SetPoint("BOTTOMRIGHT", 0, 1)
-  card:SetHeight(48)
+  card:SetHeight(38)
   if type(card.SetBackdrop) == "function" then
     card:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     card:SetBackdropColor(unpack(COLOR.insetBg))
@@ -685,8 +695,8 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     end
   end
   card.text = setShadow(ns.Fonts:String(card, "OVERLAY", "HighlightSmall"))
-  card.text:SetPoint("TOPLEFT", 8, -7)
-  card.text:SetPoint("BOTTOMRIGHT", -8, 7)
+  card.text:SetPoint("TOPLEFT", 8, -4)
+  card.text:SetPoint("BOTTOMRIGHT", -8, 4)
   card.text:SetJustifyH("LEFT")
   card.text:SetJustifyV("TOP")
   card.text:SetWordWrap(true)

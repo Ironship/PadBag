@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.31
+
+- **Right-Side Labeled Filters & Actions Sidebar + Smart Grey-Out**:
+  - Moved the 6 category filter buttons (*All*, *Gear*, *Use*, *Trade*, *Quest*, *Junk*) and 4 utility buttons (*Group*, *Sort*, *Sell Junk*, *Restack*) from tiny unlabeled icons in the top bar into a dedicated right-hand labeled sidebar inside the Bags view (all 11 locales), giving the top Search bar full width.
+  - Greyed out unavailable/unneeded buttons automatically: *Sell Junk* when not talking to a merchant or with 0 junk, category filters with 0 matching items, *Sort* when bags are already sorted (`Engine:NeedsSort()`), *Restack* when no partial stacks can combine, and *Group* when outside *All* or empty.
+- **Hide Empty Bag Slots Checkbox**:
+  - Updated the Settings toggle to **Hide empty bag slots** (`setHideEmptySlots`), completely hiding empty slots (including the `Empty` category group) when checked (only keeping 1 drop slot if bags contain zero items) and recalculating window height immediately when toggled.
+- **Fade Window When Moving (Default ON) & Classic Parchment Opacity Fix**:
+  - Added a **Fade window when moving** toggle (`fadeWhenMoving`, enabled by default), **Move fade amount** slider (`fadeWhenMovingPct`, `5%..85%`, default `30%`), and **Don't fade item icons** toggle (`dontFadeItemIcons`, enabled by default — keeps filled item slots at 100% opacity via `SetIgnoreParentAlpha`) in Settings, smoothly fading PadBag while moving (`PLAYER_STARTED_MOVING` / `PLAYER_STOPPED_MOVING` / `IsPlayerMoving()`) — completely taint-free in combat.
+  - Fixed Classic theme parchment ignoring the **Panel opacity** slider (`SetVertexColor(1.00, 0.96, 0.88, 1.0)` was overwriting the alpha set by `SetAlpha(ua)`).
+  - Read `ns.VERSION` dynamically from `PadBag.toc` metadata so the Settings footer always shows the live addon version.
+
 ## 0.1.30
 
 - **Prevent Right-Click Equip / Consume While PadMail Send Tab Is Open**:

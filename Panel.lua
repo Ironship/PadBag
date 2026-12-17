@@ -37,12 +37,14 @@ local Panel = {
 ns.Panel = Panel
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
-local WIN_WIDTH = 620
+local WIN_WIDTH = 688
 local WIN_HEIGHT = 512
-local DUAL_WIN_WIDTH = 680
+local DUAL_WIN_WIDTH = 688
 local DUAL_WIN_HEIGHT = 512
 local RIGHT_PANE_W = 286
 local ALTS_RIGHT_W = 216
+local SIDE_BAR_W = 136
+local SIDE_BAR_GAP = 10
 local SEARCH_RIGHT_W = 248
 local MAX_BAG_SLOTS = 200
 local ALTS_PER_PAGE = 6
@@ -1023,6 +1025,7 @@ function Panel:SetCompanionFocus(yielded, skipBankNotify)
   self:UpdateTrayText()
   self:UpdatePromptBar()
   self:RefreshHoveredCursor()
+  self:SyncMoveFadeIcons()
   if ns.Gamepad and ns.Gamepad.SyncSelection then
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
@@ -1556,92 +1559,161 @@ local function buildBagsHero(heroPane, topBar)
   Panel.bagsUI = ui
   local barHost = topBar or heroPane
 
-  -- SINGLE-ROW ICON TOOLBAR (24px) inside topBar beside portrait: Search Box (flex) | [R-Stick] 6 Category Icon Pills | Group, Sort, Junk, Stack Icons
+  -- Full-width Search Box inside topBar beside portrait
   local searchBox, searchEdit = makeSearchBox(barHost, ns.L("searchPlaceholder"), function(txt)
     Panel.searchText = txt
     Panel:Refresh()
   end)
   searchBox:SetHeight(24)
   searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", 4, -3)
+  searchBox:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -4, -3)
   ui.searchBox = searchBox
   ui.searchEdit = searchEdit
 
-  ui.ltGlyph = setShadow(ns.Fonts:String(barHost, "OVERLAY", "HighlightSmall"))
+  -- Right-hand labeled Filters & Actions sidebar inside bagsHero (above footer)
+  local sideBar = CreateFrame("Frame", nil, heroPane)
+  sideBar:SetWidth(SIDE_BAR_W)
+  sideBar:SetPoint("TOPRIGHT", heroPane, "TOPRIGHT", 0, -2)
+  sideBar:SetPoint("BOTTOMRIGHT", heroPane, "BOTTOMRIGHT", 0, 52)
+  ui.sideBar = sideBar
+
+  local sideDiv = sideBar:CreateTexture(nil, "ARTWORK")
+  sideDiv:SetWidth(1)
+  sideDiv:SetPoint("TOPLEFT", sideBar, "TOPLEFT", -math.floor(SIDE_BAR_GAP / 2), 0)
+  sideDiv:SetPoint("BOTTOMLEFT", sideBar, "BOTTOMLEFT", -math.floor(SIDE_BAR_GAP / 2), 2)
+  sideDiv:SetColorTexture(unpack(COLOR.inkRule))
+  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(sideDiv) end
+  ui.sideDivider = sideDiv
+
+  ui.filterHead = makeSection(sideBar, ns.L("secFilters"))
+  ui.filterHead:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, 0)
+  ui.filterHead:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, 0)
+
+  ui.ltGlyph = setShadow(ns.Fonts:String(sideBar, "OVERLAY", "HighlightSmall"))
   ui.ltGlyph:Hide()
 
-  ui.catBtns = {}
-  for i, c in ipairs(CATEGORIES) do
-    local okC, b = pcall(CreateFrame, "Button", nil, barHost, "BackdropTemplate")
-    if not okC or type(b) ~= "table" then b = CreateFrame("Button", nil, barHost) end
-    b:SetSize(28, 24)
+  local function makeSideButton(parent, height, iconPath, onClick)
+    local okB, b = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+    if not okB or type(b) ~= "table" then b = CreateFrame("Button", nil, parent) end
+    b:SetSize(SIDE_BAR_W - 4, height)
+    b.pbBaseBg = COLOR.rowBg
+    b.pbBaseBd = COLOR.rowBd
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+      b:SetBackdropColor(unpack(COLOR.rowBg))
+      b:SetBackdropBorderColor(unpack(COLOR.rowBd))
+      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+        ns.Compat.RegisterThemedBackdrop(b, "rowBg", "rowBd", { bgField = "pbBaseBg", bdField = "pbBaseBd" })
+      end
     end
-    b.icon = b:CreateTexture(nil, "ARTWORK")
-    b.icon:SetSize(16, 16)
-    b.icon:SetPoint("CENTER", 0, 1)
-    b.icon:SetTexture(c.icon)
-    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.activeBar = b:CreateTexture(nil, "OVERLAY")
-    b.activeBar:SetHeight(2)
-    b.activeBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 1)
-    b.activeBar:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 1)
+    b.activeBar:SetWidth(3)
+    b.activeBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -2)
+    b.activeBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 2)
     b.activeBar:SetColorTexture(1.0, 0.86, 0.28, 1.0)
     b.activeBar:Hide()
-    b.pbCatKey = c.key
-    b.pbLabelKey = c.labelKey
-    b:SetScript("OnClick", function(selfBtn)
-      Panel.filterCat = selfBtn.pbCatKey
-      Panel.toolbarFocusIdx = i
-      ns.Compat.PlaySound("click")
-      Panel:Refresh()
+
+    b.icon = b:CreateTexture(nil, "ARTWORK")
+    b.icon:SetSize(16, 16)
+    b.icon:SetPoint("LEFT", b, "LEFT", 7, 0)
+    b.icon:SetTexture(iconPath)
+    b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+    b.badge = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
+    b.badge:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+    b.badge:SetJustifyH("RIGHT")
+    b.badge:Hide()
+
+    b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
+    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+    b.label:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+    b.label:SetJustifyH("LEFT")
+    b.label:SetMaxLines(1)
+    b.label:SetWordWrap(false)
+    b.label:SetTextColor(unpack(COLOR.cream))
+
+    b:SetScript("OnClick", function(selfBtn, mouseBtn)
+      if selfBtn.pbDisabled then return end
+      if type(onClick) == "function" then onClick(selfBtn, mouseBtn) end
     end)
     b:HookScript("OnMouseDown", function()
       if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
     end)
     b:SetScript("OnEnter", function(selfBtn)
-      local tip = ns.L(selfBtn.pbLabelKey)
-      Panel.hoverTip = tip
-      Panel:UpdateTrayText()
-      if GameTooltip and not ns.Compat.IsGamepadMode() and tip then
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:SetText(tip, 1, 0.85, 0.30)
-        GameTooltip:Show()
+      if not selfBtn.pbDisabled and type(selfBtn.SetBackdropColor) == "function" then
+        selfBtn:SetBackdropColor(unpack(COLOR.rowHov))
+        selfBtn:SetBackdropBorderColor(1, 0.85, 0.30, 1)
       end
-      if type(selfBtn.SetBackdropBorderColor) == "function" and Panel.filterCat ~= selfBtn.pbCatKey then
-        selfBtn:SetBackdropBorderColor(0.95, 0.80, 0.30, 1)
+      local tip = selfBtn.pbTip or (selfBtn.pbLabelKey and ns.L(selfBtn.pbLabelKey))
+      if tip then
+        Panel.hoverTip = tip
+        Panel:UpdateTrayText()
+        if GameTooltip and not ns.Compat.IsGamepadMode() then
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_LEFT")
+          GameTooltip:SetText(tip, 1, 0.85, 0.30, 1, true)
+          GameTooltip:Show()
+        end
       end
     end)
     b:SetScript("OnLeave", function(selfBtn)
-      if Panel.hoverTip == ns.L(selfBtn.pbLabelKey) then
+      if type(selfBtn.SetBackdropColor) == "function" then
+        selfBtn:SetBackdropColor(unpack(selfBtn.pbBaseBg or COLOR.rowBg))
+        selfBtn:SetBackdropBorderColor(unpack(selfBtn.pbBaseBd or COLOR.rowBd))
+      end
+      local tip = selfBtn.pbTip or (selfBtn.pbLabelKey and ns.L(selfBtn.pbLabelKey))
+      if tip and Panel.hoverTip == tip then
         Panel.hoverTip = nil
         Panel:UpdateTrayText()
       end
       if GameTooltip then GameTooltip:Hide() end
-      if type(selfBtn.SetBackdropBorderColor) == "function" then
-        local active = (Panel.filterCat == selfBtn.pbCatKey)
-        selfBtn:SetBackdropBorderColor(unpack(active and COLOR.hotBd or COLOR.rowBd))
-      end
     end)
+    return b
+  end
+
+  ui.catBtns = {}
+  for i, c in ipairs(CATEGORIES) do
+    local b = makeSideButton(sideBar, 24, c.icon, function(selfBtn)
+      Panel.filterCat = selfBtn.pbCatKey
+      Panel.toolbarFocusIdx = i
+      ns.Compat.PlaySound("click")
+      Panel:Refresh()
+    end)
+    b.pbCatKey = c.key
+    b.pbLabelKey = c.labelKey
+    b.label:SetText(ns.L(c.labelKey))
+    b:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -(19 + (i - 1) * 27))
+    b:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -(19 + (i - 1) * 27))
     ui.catBtns[i] = b
   end
 
-  ui.utilGroup = makeQuietToolBtn(barHost, 28, 24, function()
+  ui.actionHead = makeSection(sideBar, ns.L("secActions"))
+  ui.actionHead:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -188)
+  ui.actionHead:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -188)
+
+  ui.utilGroup = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Note_06", function()
     ns.Set("groupByCategory", not (ns.db and ns.db.groupByCategory == true))
     ns.Compat.PlaySound("click")
   end)
+  ui.utilGroup:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -207)
+  ui.utilGroup:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -207)
 
-  ui.utilSort = makeQuietToolBtn(barHost, 28, 24, function()
+  ui.utilSort = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Bag_10_Blue", function()
     ns.Engine:StartSort()
   end)
+  ui.utilSort:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -237)
+  ui.utilSort:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -237)
 
-  ui.utilJunk = makeQuietToolBtn(barHost, 38, 24, function()
+  ui.utilJunk = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Coin_02", function()
     ns.Engine:SellJunk(false)
   end)
+  ui.utilJunk:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -267)
+  ui.utilJunk:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -267)
 
-  ui.utilStack = makeQuietToolBtn(barHost, 28, 24, function()
+  ui.utilStack = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Box_02", function()
     ns.Engine:StartCombine()
   end)
+  ui.utilStack:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -297)
+  ui.utilStack:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -297)
 
   -- Reusable section headers for grouped "All" category view (non-focusable)
   ui.groupHeaders = {}
@@ -2754,9 +2826,9 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
   end
 
   local gridW = cols * slotSz + (cols - 1) * gap
-  local innerW = math.max(584, gridW + 8)
+  local innerW = math.max(652, gridW + SIDE_BAR_GAP + SIDE_BAR_W + 8)
   local innerH = math.max(388, topBarH + estH + footerH)
-  local winW = innerW + 36 -- min 620 px, constant across ALL tabs & filters!
+  local winW = innerW + 36 -- min 688 px (slots + right labeled sidebar), constant across ALL tabs & filters!
   local winH = innerH + 124 -- min 512 px, constant across ALL tabs & filters!
   return winW, winH, cols, slotSz
 end
@@ -2886,20 +2958,23 @@ function Panel:LayoutPanes(displayEntries, groups)
     measuredGroupH = calcGroupedH(cols, slotSz)
   end
 
+  local showEmpty = not ns.db or ns.db.showEmptySlots ~= false
+  local sizeCap = showEmpty and fullCap or math.max(1, (tonumber(st.usedSlots) or 0) + (tonumber(st.reagentTotal) or 0) - (tonumber(st.reagentFree) or 0))
+
   -- Lock a single stable window size across ALL tabs (Bags/Alts/Settings) & ALL category filters!
-  local cfgSig = string.format("%d:%d:%d:%s",
+  local cfgSig = string.format("%d:%d:%d:%s:%s",
     fullCap, tonumber(ns.db and ns.db.bagCols) or 12, tonumber(ns.db and ns.db.slotSize) or 38,
-    tostring(ns.db and ns.db.groupByCategory == true))
+    tostring(ns.db and ns.db.groupByCategory == true), tostring(showEmpty))
 
   if self.stableCfgSig ~= cfgSig or not self.stableWinW then
     local w, h, c, sz
     if isUnfilteredAll and measuredGroupH then
       local gW = cols * slotSz + (cols - 1) * gap
-      w = math.max(584, gW + 8) + 36
+      w = math.max(652, gW + SIDE_BAR_GAP + SIDE_BAR_W + 8) + 36
       h = math.max(388, topBarH + measuredGroupH + footerH) + 124
       c, sz = cols, slotSz
     else
-      w, h, c, sz = self:ComputeStableSize(fullCap, nil)
+      w, h, c, sz = self:ComputeStableSize(sizeCap, nil)
     end
     self.stableCfgSig = cfgSig
     self.stableWinW = w
@@ -2908,7 +2983,7 @@ function Panel:LayoutPanes(displayEntries, groups)
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
     local gW = cols * slotSz + (cols - 1) * gap
-    local needW = math.max(584, gW + 8) + 36
+    local needW = math.max(652, gW + SIDE_BAR_GAP + SIDE_BAR_W + 8) + 36
     local needH = math.max(512, topBarH + measuredGroupH + footerH + 124)
     if needW > self.stableWinW then
       self.stableWinW = needW
@@ -2918,6 +2993,13 @@ function Panel:LayoutPanes(displayEntries, groups)
     end
     self.stableCols = cols
     self.stableSlotSz = slotSz
+  elseif isUnfilteredAll and not showEmpty and type(displayEntries) == "table" then
+    local usedRows = math.max(4, math.ceil(math.max(1, #displayEntries) / cols))
+    local usedH = usedRows * slotSz + (usedRows - 1) * gap
+    local needH = math.max(512, topBarH + usedH + footerH + 124)
+    if needH > self.stableWinH then
+      self.stableWinH = needH
+    end
   end
 
   local winW = self.stableWinW
@@ -2933,56 +3015,31 @@ function Panel:LayoutPanes(displayEntries, groups)
   end
 
   if self.activeTab == "bags" then
-    -- Single-row Icon Toolbar inside self.topBar beside portrait (right-to-left utilities -> category icon pills -> flex search box!)
+    -- Full-width Search Box inside self.topBar beside portrait
     local barHost = self.topBar or self.bagsHero
     local padX = (barHost == self.topBar) and 4 or 0
     local padY = (barHost == self.topBar) and -3 or 0
-    local uGap = 3
-    local junkW = ((ns.Engine.stats and ns.Engine.stats.junkCount or 0) > 0) and 40 or 28
-    local rightChain = {
-      { btn = ui.utilStack, w = 28 },
-      { btn = ui.utilJunk,  w = junkW },
-      { btn = ui.utilSort,  w = 28 },
-      { btn = ui.utilGroup, w = 28 },
-    }
-    local prevRight = nil
-    for _, item in ipairs(rightChain) do
-      local b = item.btn
-      b:ClearAllPoints()
-      b:SetSize(item.w, 24)
-      if not prevRight then
-        b:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
-      else
-        b:SetPoint("RIGHT", prevRight, "LEFT", -uGap, 0)
-      end
-      prevRight = b
-    end
-
-    local catAnchor = prevRight
-    for i = #ui.catBtns, 1, -1 do
-      local b = ui.catBtns[i]
-      b:ClearAllPoints()
-      b:SetSize(28, 24)
-      b:SetPoint("RIGHT", catAnchor, "LEFT", (i == #ui.catBtns) and -7 or -uGap, 0)
-      catAnchor = b
-    end
-
-    local rightOffset = -5
-    if showPad and ui.ltGlyph then
-      ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 16))
-      ui.ltGlyph:ClearAllPoints()
-      ui.ltGlyph:SetPoint("RIGHT", catAnchor, "LEFT", -4, 0)
-      ui.ltGlyph:Show()
-      local gw = math.max(18, math.ceil((ui.ltGlyph:GetStringWidth() or 18)))
-      rightOffset = -(gw + 9)
-    elseif ui.ltGlyph then
-      ui.ltGlyph:Hide()
-    end
-
     ui.searchBox:ClearAllPoints()
     ui.searchBox:SetHeight(24)
     ui.searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", padX, padY)
-    ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
+    ui.searchBox:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
+
+    -- Right-side labeled Filters & Actions sidebar
+    if ui.sideBar then
+      ui.sideBar:ClearAllPoints()
+      ui.sideBar:SetWidth(SIDE_BAR_W)
+      ui.sideBar:SetPoint("TOPRIGHT", self.bagsHero, "TOPRIGHT", 0, -2)
+      ui.sideBar:SetPoint("BOTTOMRIGHT", self.bagsHero, "BOTTOMRIGHT", 0, footerH)
+      ui.sideBar:Show()
+    end
+    if showPad and ui.ltGlyph and ui.filterHead then
+      ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 14))
+      ui.ltGlyph:ClearAllPoints()
+      ui.ltGlyph:SetPoint("RIGHT", ui.filterHead, "RIGHT", 0, 0)
+      ui.ltGlyph:Show()
+    elseif ui.ltGlyph then
+      ui.ltGlyph:Hide()
+    end
 
     -- Position permanent per-(bag,slot) buttons cleanly (ZERO reparenting, ZERO holes!)
     if type(displayEntries) == "table" then
@@ -2997,7 +3054,8 @@ function Panel:LayoutPanes(displayEntries, groups)
       end
       ui.slots = {}
 
-      local startX = math.max(0, math.floor((innerW - gridW) / 2))
+      local gridAreaW = math.max(gridW, innerW - SIDE_BAR_W - SIDE_BAR_GAP)
+      local startX = math.max(0, math.floor((gridAreaW - gridW) / 2))
       local list = displayEntries
 
       if useGroups then
@@ -3736,12 +3794,99 @@ function Panel:UpdateClampInsets()
   f:SetClampRectInsets(-44, 4, 4, bottomPad)
 end
 
+local MOVE_FADE_DURATION = 0.16
+
+local moveFadeDriver = CreateFrame("Frame")
+moveFadeDriver:Hide()
+moveFadeDriver:SetScript("OnUpdate", function(selfDrv, elapsed)
+  local f = Panel.frame
+  if not f then
+    selfDrv:Hide()
+    return
+  end
+  local target = Panel._moveFadeTarget or 1.0
+  local cur = (type(f.GetAlpha) == "function" and tonumber(f:GetAlpha())) or 1.0
+  local span = math.max(0.10, 1.0 - (Panel._moveFadeAlpha or 0.70))
+  local delta = ((tonumber(elapsed) or 0.016) / MOVE_FADE_DURATION) * span
+  if math.abs(target - cur) <= math.max(0.005, delta) then
+    f:SetAlpha(target)
+    selfDrv:Hide()
+    return
+  end
+  if target < cur then
+    f:SetAlpha(math.max(target, cur - delta))
+  else
+    f:SetAlpha(math.min(target, cur + delta))
+  end
+end)
+
+function Panel:SyncMoveFadeIcons()
+  local keepCrisp = (not ns.db or ns.db.dontFadeItemIcons ~= false)
+    and (not ns.db or ns.db.fadeWhenMoving ~= false)
+  if self.bagsUI and self.bagsUI.allSlots then
+    for _, s in ipairs(self.bagsUI.allSlots) do
+      local hasItem = (s.pbHasItem == true)
+      local skin = s.pbSkin
+      if type(skin) == "table" and type(skin.SetIgnoreParentAlpha) == "function" then
+        pcall(skin.SetIgnoreParentAlpha, skin, keepCrisp and hasItem)
+      elseif type(s.pbIcon) == "table" and type(s.pbIcon.SetIgnoreParentAlpha) == "function" then
+        pcall(s.pbIcon.SetIgnoreParentAlpha, s.pbIcon, keepCrisp and hasItem)
+      end
+    end
+  end
+  local function applySimpleSlots(list)
+    if type(list) ~= "table" then return end
+    for _, s in ipairs(list) do
+      if type(s) == "table" and type(s.SetIgnoreParentAlpha) == "function" then
+        local has = s:IsShown() and (s.pbItem ~= nil or s.pbRec ~= nil)
+        pcall(s.SetIgnoreParentAlpha, s, keepCrisp and has)
+      end
+    end
+  end
+  if self.altsUI and self.altsUI.altView then
+    applySimpleSlots(self.altsUI.altView.slots)
+  end
+  if self.searchUI then
+    applySimpleSlots(self.searchUI.slots)
+  end
+end
+
+function Panel:UpdateMoveFade(instant)
+  local f = self.frame
+  if not f or type(f.SetAlpha) ~= "function" then return end
+  self:SyncMoveFadeIcons()
+  local enabled = not ns.db or ns.db.fadeWhenMoving ~= false
+  local pct = math.max(5, math.min(85, tonumber(ns.db and ns.db.fadeWhenMovingPct) or 30))
+  local fadeAlpha = math.max(0.15, math.min(0.95, 1.0 - (pct / 100)))
+  self._moveFadeAlpha = fadeAlpha
+  local moving = ns.isPlayerMoving == true
+  if not moving and type(IsPlayerMoving) == "function" then
+    local okM, m = pcall(IsPlayerMoving)
+    if okM and m == true then moving = true end
+  end
+  local target = (enabled and moving) and fadeAlpha or 1.0
+  self._moveFadeTarget = target
+  if instant or not f:IsShown() then
+    moveFadeDriver:Hide()
+    f:SetAlpha(target)
+    return
+  end
+  local cur = (type(f.GetAlpha) == "function" and tonumber(f:GetAlpha())) or 1.0
+  if math.abs(target - cur) < 0.005 then
+    f:SetAlpha(target)
+    moveFadeDriver:Hide()
+  else
+    moveFadeDriver:Show()
+  end
+end
+
 function Panel:ApplySettings()
   local f = self.frame
   if not f or not ns.db then return end
   local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db.panelScale) or 100) / 100))
   f:SetScale(scale)
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+  self:UpdateMoveFade(false)
   if self.bagsUI and self.bagsUI.inspector and not self.inspectedItem then
     self:UpdateInspector(nil)
   end
@@ -3833,6 +3978,7 @@ function Panel:UpdateInputHints()
   self:UpdateTrayText()
   self:UpdatePromptBar()
   self:RefreshHoveredCursor()
+  self:SyncMoveFadeIcons()
   if self.activeTab == "bags" and self.bagsUI then
     self:LayoutPanes()
     self:UpdateInspector(self.inspectedItem)
@@ -4096,20 +4242,51 @@ function Panel:Refresh()
     local ui = self.bagsUI
     ui.searchBox.placeholder:SetText(ns.L("searchPlaceholder"))
 
-    -- Category icon pills
+    local function applySideBtnVisual(b, disabled, bg, bd, textColor, showActiveBar)
+      b.pbDisabled = (disabled == true)
+      if disabled then
+        b.pbBaseBg = COLOR.rowBg
+        b.pbBaseBd = COLOR.rowBd
+        if b.icon then
+          if type(b.icon.SetDesaturated) == "function" then b.icon:SetDesaturated(true) end
+          b.icon:SetVertexColor(0.55, 0.55, 0.55, 0.72)
+          b.icon:SetAlpha(0.72)
+        end
+        if b.label then b.label:SetTextColor(0.54, 0.52, 0.48, 1) end
+        if b.activeBar then b.activeBar:Hide() end
+        b:SetAlpha(0.45)
+      else
+        b.pbBaseBg = bg or COLOR.rowBg
+        b.pbBaseBd = bd or COLOR.rowBd
+        if b.icon then
+          if type(b.icon.SetDesaturated) == "function" then b.icon:SetDesaturated(false) end
+          b.icon:SetVertexColor(1, 1, 1, 1)
+          b.icon:SetAlpha(showActiveBar and 1.0 or 0.90)
+        end
+        if b.label then b.label:SetTextColor(unpack(textColor or COLOR.cream)) end
+        if b.activeBar then b.activeBar:SetShown(showActiveBar == true) end
+        b:SetAlpha(1.0)
+      end
+      if type(b.SetBackdropColor) == "function" then
+        b:SetBackdropColor(unpack(b.pbBaseBg))
+        b:SetBackdropBorderColor(unpack(b.pbBaseBd))
+      end
+    end
+
+    -- Right-side labeled Category Filter buttons (greyed out when no items exist in that category)
+    if ui.filterHead and ui.filterHead.label then ui.filterHead.label:SetText(ns.L("secFilters")) end
+    if ui.actionHead and ui.actionHead.label then ui.actionHead.label:SetText(ns.L("secActions")) end
+    local catCounts = (stats and stats.catCounts) or {}
     for _, b in ipairs(ui.catBtns) do
       local active = (self.filterCat == b.pbCatKey)
-      if type(b.SetBackdropColor) == "function" then
-        b:SetBackdropColor(unpack(active and COLOR.hotBg or COLOR.rowBg))
-        b:SetBackdropBorderColor(unpack(active and COLOR.hotBd or COLOR.rowBd))
-      end
-      if b.icon then
-        b.icon:SetDesaturated(false)
-        b.icon:SetAlpha(active and 1.0 or 0.78)
-      end
-      if b.activeBar then
-        b.activeBar:SetShown(active)
-      end
+      local cnt = tonumber(catCounts[b.pbCatKey]) or 0
+      local disabled = (cnt == 0) and (not active)
+      if b.label then b.label:SetText(ns.L(b.pbLabelKey)) end
+      applySideBtnVisual(b, disabled,
+        active and COLOR.hotBg or COLOR.rowBg,
+        active and COLOR.hotBd or COLOR.rowBd,
+        active and COLOR.gold or COLOR.cream,
+        active)
     end
 
     -- Dynamic Combat-Safe Permanent Slot Grid (ALL slots visible at once, optional Category Grouping in All view!)
@@ -4192,54 +4369,56 @@ function Panel:Refresh()
       end
     end
 
-    -- Compact Icon-Only Utility Buttons (Group | Sort | Junk | Stack)
-    local icoGroup = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Note_06", 15)
-    local icoSort = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Bag_10_Blue", 15)
-    local icoJunk = ns.Compat.IconMarkup("Interface\\Icons\\INV_Misc_Coin_02", 14)
-    local icoStack = ns.Compat.IconMarkup("Interface\\Icons\\INV_Box_02", 15)
-
+    -- Right-side labeled Utility Action buttons (greyed out whenever an action isn't currently usable/needed)
+    local inCombat = ns.Compat.InCombat()
+    local engBusy = ns.Engine:IsRunning()
     local groupedOn = (ns.db and ns.db.groupByCategory == true)
-    ui.utilGroup.label:SetText(icoGroup)
-    ui.utilGroup.pbBaseBg = groupedOn and COLOR.hotBg or COLOR.rowBg
-    ui.utilGroup.pbBaseBd = groupedOn and COLOR.hotBd or COLOR.rowBd
-    if type(ui.utilGroup.SetBackdropColor) == "function" then
-      ui.utilGroup:SetBackdropColor(unpack(ui.utilGroup.pbBaseBg))
-      ui.utilGroup:SetBackdropBorderColor(unpack(ui.utilGroup.pbBaseBd))
-    end
+    local groupDisabled = (self.filterCat ~= "all") or ((stats.usedSlots or 0) == 0)
+    ui.utilGroup.label:SetText(ns.L("actGroupShort"))
+    applySideBtnVisual(ui.utilGroup, groupDisabled,
+      groupedOn and COLOR.hotBg or COLOR.rowBg,
+      groupedOn and COLOR.hotBd or COLOR.rowBd,
+      groupedOn and COLOR.gold or COLOR.cream,
+      groupedOn and (not groupDisabled))
     ui.utilGroup.pbTip = ns.L("setGroupByCategory")
 
-    ui.utilSort.label:SetText(icoSort)
-    ui.utilSort.pbBaseBg = COLOR.rowBg
-    ui.utilSort.pbBaseBd = COLOR.rowBd
-    if type(ui.utilSort.SetBackdropColor) == "function" then
-      ui.utilSort:SetBackdropColor(unpack(ui.utilSort.pbBaseBg))
-      ui.utilSort:SetBackdropBorderColor(unpack(ui.utilSort.pbBaseBd))
-    end
+    local canSort = (not inCombat) and (not engBusy) and ns.Engine:NeedsSort()
+    ui.utilSort.label:SetText(ns.L("actSortShort"))
+    applySideBtnVisual(ui.utilSort, not canSort, COLOR.rowBg, COLOR.rowBd, COLOR.cream, false)
     ui.utilSort.pbTip = ns.L("actSortBagsTip")
 
     local atVendor = (ctx == "merchant")
     local junkCount = stats.junkCount or 0
-    local junkHot = atVendor and junkCount > 0
-    ui.utilJunk.label:SetText(junkCount > 0 and (icoJunk .. " " .. tostring(junkCount)) or icoJunk)
-    ui.utilJunk.pbBaseBg = junkHot and COLOR.hotBg or COLOR.rowBg
-    ui.utilJunk.pbBaseBd = junkHot and COLOR.hotBd or COLOR.rowBd
-    ui.utilJunk.label:SetTextColor(unpack(junkHot and COLOR.gold or (junkCount > 0 and COLOR.cream or COLOR.muted)))
-    if type(ui.utilJunk.SetBackdropColor) == "function" then
-      ui.utilJunk:SetBackdropColor(unpack(ui.utilJunk.pbBaseBg))
-      ui.utilJunk:SetBackdropBorderColor(unpack(ui.utilJunk.pbBaseBd))
+    local canSellJunk = atVendor and (junkCount > 0) and (not inCombat) and (not engBusy)
+    ui.utilJunk.label:SetText(ns.L("actSellJunkShort"))
+    applySideBtnVisual(ui.utilJunk, not canSellJunk,
+      canSellJunk and COLOR.hotBg or COLOR.rowBg,
+      canSellJunk and COLOR.hotBd or COLOR.rowBd,
+      canSellJunk and COLOR.gold or COLOR.cream,
+      false)
+    if ui.utilJunk.badge then
+      if junkCount > 0 then
+        ui.utilJunk.badge:SetText(tostring(junkCount))
+        ui.utilJunk.badge:SetTextColor(unpack(canSellJunk and COLOR.gold or { 0.54, 0.52, 0.48, 1 }))
+        ui.utilJunk.badge:Show()
+        ui.utilJunk.label:SetPoint("RIGHT", ui.utilJunk, "RIGHT", -24, 0)
+      else
+        ui.utilJunk.badge:Hide()
+        ui.utilJunk.label:SetPoint("RIGHT", ui.utilJunk, "RIGHT", -6, 0)
+      end
     end
     ui.utilJunk.pbTip = junkCount > 0
       and (ns.L("actSellJunkTip") .. " (" .. ns.Compat.FormatMoneyCompact(stats.junkValue) .. ")")
       or ns.L("actSellJunkTip")
 
     local stackable = stats.stackableCount or 0
-    ui.utilStack.label:SetText(icoStack)
-    ui.utilStack.pbBaseBg = stackable > 0 and { 0.11, 0.24, 0.13, 0.96 } or COLOR.rowBg
-    ui.utilStack.pbBaseBd = stackable > 0 and COLOR.green or COLOR.rowBd
-    if type(ui.utilStack.SetBackdropColor) == "function" then
-      ui.utilStack:SetBackdropColor(unpack(ui.utilStack.pbBaseBg))
-      ui.utilStack:SetBackdropBorderColor(unpack(ui.utilStack.pbBaseBd))
-    end
+    local canStack = (stackable > 0) and (not inCombat) and (not engBusy)
+    ui.utilStack.label:SetText(ns.L("actCombineShort"))
+    applySideBtnVisual(ui.utilStack, not canStack,
+      canStack and { 0.11, 0.24, 0.13, 0.96 } or COLOR.rowBg,
+      canStack and COLOR.green or COLOR.rowBd,
+      canStack and COLOR.green or COLOR.cream,
+      false)
     ui.utilStack.pbTip = ns.L("actCombineStacksTip")
 
     -- Mini Equipped Bags Strip (anchored right-to-left along right edge of footer!)
@@ -4568,6 +4747,7 @@ function Panel:Refresh()
   self:UpdateTrayText()
   self:UpdatePromptBar()
   self:RefreshHoveredCursor()
+  self:SyncMoveFadeIcons()
   if ns.Gamepad and ns.Gamepad.SyncSelection then
     local hadSel = ns.Gamepad.selectedNode ~= nil and ns.Gamepad.selectedHost == self.frame
     local ok = ns.Gamepad:SyncSelection()
@@ -4657,6 +4837,7 @@ function Panel:Show(fromBlizzHook, yieldPad)
     self:SuppressBlizzardBags(true)
   end
   self.frame:Show()
+  self:UpdateMoveFade(true)
   if yieldPad and not inCombat then
     self:SetCompanionFocus(true, true)
     return

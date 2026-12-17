@@ -24,6 +24,7 @@ local Engine = {
     junkCount = 0,
     junkValue = 0,
     stackableCount = 0,
+    catCounts = { all = 0, gear = 0, consumable = 0, trade = 0, quest = 0, junk = 0 },
     bagMetas = {},
   },
 }
@@ -205,6 +206,7 @@ function Engine:Scan(filterBagID, category, searchText, showEmpty)
     junkCount = 0,
     junkValue = 0,
     stackableCount = 0,
+    catCounts = { all = 0, gear = 0, consumable = 0, trade = 0, quest = 0, junk = 0 },
     bagMetas = {},
   }
 
@@ -248,6 +250,10 @@ function Engine:Scan(filterBagID, category, searchText, showEmpty)
           end
         end
         if includeThisBag then
+          stats.catCounts.all = (stats.catCounts.all or 0) + 1
+          if rec.category and stats.catCounts[rec.category] ~= nil then
+            stats.catCounts[rec.category] = stats.catCounts[rec.category] + 1
+          end
           local catOk = (cat == "all") or (rec.category == cat)
           if catOk and matchesSearch(rec, q) then
             filtered[#filtered + 1] = rec
@@ -264,8 +270,8 @@ function Engine:Scan(filterBagID, category, searchText, showEmpty)
     end
   end
 
-  -- Even when empty slots are hidden, append one empty drop slot if available so cursor swaps work cleanly.
-  if not showEmpty and cat == "all" and q == "" and firstEmpty then
+  -- When empty slots are hidden, hide them completely unless the bag has zero visible items.
+  if not showEmpty and #filtered == 0 and cat == "all" and q == "" and firstEmpty then
     filtered[#filtered + 1] = firstEmpty
   end
 
@@ -343,7 +349,7 @@ local function anyLockedInBags(bagIDs)
   return false
 end
 
-function Engine:FindNextCombinePair()
+function Engine:FindNextCombinePair(ignoreSkipped)
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
   local partials = {}
   for _, bag in ipairs(bagIDs) do
@@ -358,7 +364,7 @@ function Engine:FindNextCombinePair()
           local prev = partials[key]
           if prev then
             local pairKey = string.format("%d:%d>%d:%d", bag, slot, prev.bag, prev.slot)
-            if not self.skipped[pairKey] then
+            if ignoreSkipped or not self.skipped[pairKey] then
               return bag, slot, prev.bag, prev.slot, pairKey
             end
           else
@@ -392,7 +398,7 @@ local function sortComparator(a, b, mode)
   return a.count > b.count
 end
 
-function Engine:FindNextSortSwap()
+function Engine:FindNextSortSwap(ignoreSkipped)
   -- Sort general-purpose bags (bagType == 0, non-reagent, non-keyring) safely without violating bag families.
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
   local slots = {}
@@ -434,7 +440,7 @@ function Engine:FindNextSortSwap()
             local alreadySettled = reverse and (j > targetIdx) or (j < targetIdx)
             if not alreadySettled then
               local swapKey = string.format("%d:%d<>%d:%d", s.bag, s.slot, dst.bag, dst.slot)
-              if not self.skipped[swapKey] then
+              if ignoreSkipped or not self.skipped[swapKey] then
                 return s.bag, s.slot, dst.bag, dst.slot, swapKey
               end
             end
@@ -444,6 +450,16 @@ function Engine:FindNextSortSwap()
     end
   end
   return nil
+end
+
+function Engine:NeedsSort()
+  if self.running then return false end
+  local mode = (ns.db and ns.db.sortMode) or "category"
+  if mode == "native" and ns.Compat.HasNativeSort() then
+    return ((self.stats and self.stats.usedSlots) or 0) > 1
+  end
+  if self:FindNextCombinePair(true) ~= nil then return true end
+  return self:FindNextSortSwap(true) ~= nil
 end
 
 function Engine:FindNextJunkSlot()
