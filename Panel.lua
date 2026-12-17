@@ -1716,6 +1716,15 @@ local function buildBagsHero(heroPane, topBar)
   ui.slots = {}
   local slotSeq = 0
 
+  local function isMailSendActive()
+    if type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsSendTabOpen) == "function" then
+      local ok, open = pcall(_G.PadMailAPI.IsSendTabOpen)
+      if ok and open == true then return true end
+    end
+    return type(_G.SendMailFrame) == "table" and type(_G.SendMailFrame.IsVisible) == "function"
+      and _G.SendMailFrame:IsVisible() == true
+  end
+
   local function createBagSlot(bagID, slotIdx)
     bagID = tonumber(bagID) or 0
     slotIdx = tonumber(slotIdx) or 1
@@ -1865,6 +1874,16 @@ local function buildBagsHero(heroPane, topBar)
             Panel:OpenItemMenu(rec, selfBtn)
             return
           end
+          if mouseBtn == "RightButton" and not altHeld and rec and not rec.empty
+              and not ns.Compat.InCombat() and isMailSendActive()
+              and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.AttachBagSlot) == "function" then
+            -- Fallback if Blizzard's hidden SendMailFrame did not consume the right-click:
+            -- only attach when the exact same item is still sitting unlocked in the slot.
+            local cur = ns.Compat.GetBagItemInfo(rec.bag, rec.slot)
+            if cur and cur.itemID == rec.itemID and not cur.locked then
+              pcall(_G.PadMailAPI.AttachBagSlot, rec.bag, rec.slot)
+            end
+          end
           if mouseBtn == "LeftButton" and rec and not rec.empty and altHeld and not ns.Compat.InCombat() then
             if type(ClearCursor) == "function" then pcall(ClearCursor) end
             ns.Engine:ContextTransfer(rec.bag, rec.slot)
@@ -1921,8 +1940,9 @@ local function buildBagsHero(heroPane, topBar)
             ns.Compat.PlaySound("click")
             Panel:RequestRefresh()
           end
-        elseif mouseBtn == "RightButton" and rec and not rec.empty then
-          if ns.Compat.GetInteractionContext() == "bank" and not ns.Compat.InCombat() then
+        elseif mouseBtn == "RightButton" and rec and not rec.empty and not ns.Compat.InCombat() then
+          local ctx = ns.Compat.GetInteractionContext()
+          if ctx == "bank" or ctx == "merchant" or ctx == "trade" or (ctx == "mail" and isMailSendActive()) then
             ns.Engine:ContextTransfer(rec.bag, rec.slot)
             Panel:RequestRefresh()
           end
@@ -1941,8 +1961,14 @@ local function buildBagsHero(heroPane, topBar)
     s.UpdateTooltip = onSlotEnter
     s:SetScript("OnLeave", onSlotLeave)
     if type(s.HookScript) == "function" then
-      s:HookScript("OnMouseDown", function()
+      s:HookScript("OnMouseDown", function(_, mouseBtn)
         if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+        if mouseBtn == "RightButton" and not ns.Compat.InCombat()
+            and type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsSendTabOpen) == "function"
+            and _G.PadMailAPI.IsSendTabOpen() == true
+            and type(_G.PadMailAPI.SyncSendFrame) == "function" then
+          pcall(_G.PadMailAPI.SyncSendFrame)
+        end
       end)
     end
     s.pbHover = attachSlotHover(s, s.pbSkin)

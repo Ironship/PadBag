@@ -1523,7 +1523,8 @@ function Compat.GetInteractionContext()
       or isShownFrame(_G.BankFrame) or isInteracting("Banker") then
     return "bank"
   end
-  if isShownFrame(_G.SendMailFrame) or isShownFrame(_G.MailFrame) or isInteracting("MailInfo") then
+  if (type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsLiveOpen) == "function" and _G.PadMailAPI.IsLiveOpen())
+      or isShownFrame(_G.SendMailFrame) or isShownFrame(_G.MailFrame) or isInteracting("MailInfo") then
     return "mail"
   end
   if isShownFrame(_G.TradeFrame) or isInteracting("TradePartner") then return "trade" end

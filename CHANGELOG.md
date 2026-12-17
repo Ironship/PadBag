@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.27
+
+- **Reliable Right-Click Attach to PadMail Send Tab**:
+  - When the mailbox is open on PadMail's Send tab, right-clicking an item in PadBag now syncs PadMail's hidden `SendMailFrame` on mouse-down and automatically falls back to `PadMailAPI.AttachBagSlot` if Blizzard's native `ContainerFrameItemButton` click did not attach it (and also handles right-click attach in fallback button mode).
+  - `Compat.GetInteractionContext()` now checks `PadMailAPI.IsLiveOpen()` directly alongside `MailFrame`/`SendMailFrame`.
+
 ## 0.1.26
 
 - **DoesItDiePlus (StatsInfo) Upgrade Protection & Safer Sell Junk**:
