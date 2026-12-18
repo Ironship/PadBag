@@ -1,6 +1,6 @@
 -- PadBag: cross-client compatibility helpers (WoW Forever 16001, Classic Era, TBC, WotLK, Cata, MoP, Retail),
 -- safe container/item/currency/interaction APIs, gold formatting, gamepad mode detection, and native glyphs.
-local _, ns = ...
+local ADDON, ns = ...
 
 local Compat = {}
 ns.Compat = Compat
@@ -58,6 +58,13 @@ end
 
 Compat.livePadActive = nil
 Compat.isGamepadMode = false
+local padModeCacheAt = nil
+local padModeCacheVal = nil
+
+function Compat.InvalidateGamepadModeCache()
+  padModeCacheAt = nil
+  padModeCacheVal = nil
+end
 
 local function queryInterfaceStyleGamepad()
   if type(C_InputInterfaceStyle) == "table" and type(C_InputInterfaceStyle.GetCurrentStyle) == "function"
@@ -74,10 +81,13 @@ function Compat.SetLiveGamepadActive(active)
   if active == true or active == false then
     Compat.livePadActive = active
     Compat.isGamepadMode = active
+    padModeCacheVal = active
+    padModeCacheAt = type(GetTime) == "function" and GetTime() or nil
   end
 end
 
 function Compat.InitInputMode()
+  Compat.InvalidateGamepadModeCache()
   local stylePad = queryInterfaceStyleGamepad()
   if stylePad ~= nil then
     Compat.livePadActive = stylePad
@@ -118,27 +128,23 @@ function Compat.InitInputMode()
   return false
 end
 
-function Compat.IsGamepadMode()
+local function computeGamepadMode()
   local stylePad = queryInterfaceStyleGamepad()
   if stylePad ~= nil then
-    Compat.isGamepadMode = stylePad
     return stylePad
   end
   if ConsolePort and type(ConsolePort.IsCursorActive) == "function" then
     local ok, active = pcall(ConsolePort.IsCursorActive, ConsolePort)
     if ok and active then
-      Compat.isGamepadMode = true
       return true
     end
   end
   if Compat.livePadActive ~= nil then
-    Compat.isGamepadMode = (Compat.livePadActive == true)
-    return Compat.isGamepadMode
+    return Compat.livePadActive == true
   end
   if type(InputUtil) == "table" and type(InputUtil.IsGamepadUIEnabled) == "function" then
     local ok, uiPad = pcall(InputUtil.IsGamepadUIEnabled)
     if ok and type(uiPad) == "boolean" then
-      Compat.isGamepadMode = uiPad
       return uiPad
     end
   end
@@ -148,27 +154,37 @@ function Compat.IsGamepadMode()
       if type(IsGamePadFreelookEnabled) == "function" then
         local ok2, fl = pcall(IsGamePadFreelookEnabled)
         if ok2 and fl then
-          Compat.isGamepadMode = true
           return true
         end
       end
       if type(IsGamePadCursorControlEnabled) == "function" then
         local ok3, cur = pcall(IsGamePadCursorControlEnabled)
         if ok3 and cur then
-          Compat.isGamepadMode = true
           return true
         end
       end
     end
   end
-  Compat.isGamepadMode = false
   return false
+end
+
+function Compat.IsGamepadMode()
+  local now = type(GetTime) == "function" and GetTime() or nil
+  if padModeCacheAt ~= nil and now ~= nil and (now - padModeCacheAt) < 0.25 then
+    return padModeCacheVal
+  end
+  local val = computeGamepadMode()
+  Compat.isGamepadMode = val
+  padModeCacheVal = val
+  padModeCacheAt = now
+  return val
 end
 
 function Compat.NotifyInputActivity(isPad)
   isPad = (isPad == true)
   local prev = Compat.IsGamepadMode()
   Compat.livePadActive = isPad
+  Compat.InvalidateGamepadModeCache()
   local now = Compat.IsGamepadMode()
   if now ~= prev then
     if ns.Panel and ns.Panel.frame and ns.Panel.OnInputModeChanged then
@@ -601,8 +617,13 @@ local function initBoundStrings()
   end
 end
 
--- Returns "warbound" | "soulbound" | "boe" | nil
-function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
+local bindStateCache = {}
+
+function Compat.InvalidateBindCache()
+  for k in pairs(bindStateCache) do bindStateCache[k] = nil end
+end
+
+local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
   local loc = nil
   if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
     local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
@@ -637,12 +658,67 @@ function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
   return nil
 end
 
+-- Returns "warbound" | "soulbound" | "boe" | nil
+function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
+  if bag == nil or slot == nil then
+    if isBoundFlag == true then return "soulbound" end
+    if bindType == 2 or bindType == 3 then return "boe" end
+    if bindType == 1 or bindType == 4 then return "soulbound" end
+    return nil
+  end
+  local key = (tonumber(bag) or 0) * 256 + (tonumber(slot) or 0)
+  local cached = bindStateCache[key]
+  if cached and cached.isBound == isBoundFlag and cached.bindType == bindType then
+    return cached.state or nil
+  end
+  local state = computeBagItemBindState(bag, slot, isBoundFlag, bindType)
+  bindStateCache[key] = { isBound = isBoundFlag, bindType = bindType, state = state or false }
+  return state
+end
+
 ------------------------------------------------------------------------
 -- AlreadyKnown Compatibility & Unusable Item Tinting
 ------------------------------------------------------------------------
 
-local stateCache = {}
-local stateCacheCount = 0
+-- 2-generation LRU cache: O(1) rotation drops only the stale half while promoting hits.
+local function newBoundedCache(genLimit)
+  local limit = genLimit or 256
+  local cur, prev, count = {}, {}, 0
+  local cache = {}
+  function cache:get(k)
+    if k == nil then return nil end
+    local v = cur[k]
+    if v ~= nil then return v end
+    v = prev[k]
+    if v ~= nil then
+      prev[k] = nil
+      self:set(k, v)
+      return v
+    end
+    return nil
+  end
+  function cache:set(k, v)
+    if k == nil or v == nil then return end
+    if cur[k] == nil then
+      count = count + 1
+      if count > limit then
+        prev = cur
+        cur = {}
+        count = 1
+      end
+    end
+    cur[k] = v
+  end
+  function cache:clear()
+    cur, prev, count = {}, {}, 0
+  end
+  return cache
+end
+
+local stateCache = newBoundedCache(256)
+local actionScanCache = newBoundedCache(256)
+local petJournalCache = nil
+local mountJournalCache = nil
 local petKnownPrefix = nil
 
 local function getPetKnownPrefix()
@@ -656,14 +732,12 @@ local function getPetKnownPrefix()
   return petKnownPrefix
 end
 
-local actionScanCache = {}
-local actionScanCacheCount = 0
-
 function Compat.InvalidateKnownCache()
-  for k in pairs(stateCache) do stateCache[k] = nil end
-  stateCacheCount = 0
-  for k in pairs(actionScanCache) do actionScanCache[k] = nil end
-  actionScanCacheCount = 0
+  stateCache:clear()
+  actionScanCache:clear()
+  petJournalCache = nil
+  mountJournalCache = nil
+  Compat.InvalidateBindCache()
 end
 
 function Compat.IsAlreadyKnownAddonLoaded()
@@ -735,8 +809,26 @@ local function extractColorRGB(colorObj)
   return colorObj.r, colorObj.g, colorObj.b
 end
 
+local scratchLines = {}
+
+local function setScratchLine(idx, lt, lr, lg, lb, rt, rr, rg, rb)
+  local row = scratchLines[idx]
+  if not row then
+    row = {}
+    scratchLines[idx] = row
+  end
+  row.lt = lt or ""
+  row.lr = lr
+  row.lg = lg
+  row.lb = lb
+  row.rt = rt or ""
+  row.rr = rr
+  row.rg = rg
+  row.rb = rb
+end
+
 local function scanBagTooltipLines(bag, slot, link)
-  local lines = {}
+  local count = 0
   -- Prefer C_TooltipInfo when it yields surfaced leftText strings (Retail / modern clients).
   if type(C_TooltipInfo) == "table" and type(C_TooltipInfo.GetBagItem) == "function" then
     local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
@@ -754,7 +846,8 @@ local function scanBagTooltipLines(bag, slot, link)
           if lt or rt then
             local lr, lg, lb = extractColorRGB(row.leftColor)
             local rr, rg, rb = extractColorRGB(row.rightColor)
-            lines[#lines + 1] = { lt = lt or "", lr = lr, lg = lg, lb = lb, rt = rt or "", rr = rr, rg = rg, rb = rb }
+            count = count + 1
+            setScratchLine(count, lt, lr, lg, lb, rt, rr, rg, rb)
           end
         end
       end
@@ -762,7 +855,7 @@ local function scanBagTooltipLines(bag, slot, link)
   end
 
   -- Fallback / Classic / WoW Forever: private GameTooltip (SetOwner before every scan!).
-  if #lines == 0 then
+  if count == 0 then
     local tip = ensureScanTip()
     tip:SetOwner(WorldFrame, "ANCHOR_NONE")
     tip:ClearLines()
@@ -790,15 +883,16 @@ local function scanBagTooltipLines(bag, slot, link)
         if rt ~= "" and right and type(right.GetTextColor) == "function" then
           rr, rg, rb = right:GetTextColor()
         end
-        lines[#lines + 1] = { lt = lt, lr = lr, lg = lg, lb = lb, rt = rt, rr = rr, rg = rg, rb = rb }
+        count = count + 1
+        setScratchLine(count, lt, lr, lg, lb, rt, rr, rg, rb)
       end
     end
   end
 
-  return lines
+  return scratchLines, count
 end
 
-local function inspectTooltipState(lines, link)
+local function inspectTooltipState(lines, count, link)
   local spellKnown = _G.ITEM_SPELL_KNOWN
   local toyStr = _G.TOY
   local cosmeticStr = _G.ITEM_COSMETIC
@@ -809,7 +903,6 @@ local function inspectTooltipState(lines, link)
 
   local isKnown = false
   local isUnusable = false
-  local count = #lines
   for i = 2, count do
     local row = lines[i]
     local text = stripColor(row.lt)
@@ -819,7 +912,7 @@ local function inspectTooltipState(lines, link)
         isKnown = true
       elseif petPrefix ~= "" and text:find(petPrefix, 1, true) then
         isKnown = true
-      elseif toyStr and spellKnown and text == toyStr and lines[i + 2] and stripColor(lines[i + 2].lt) == spellKnown then
+      elseif toyStr and spellKnown and text == toyStr and (i + 2) <= count and stripColor(lines[i + 2].lt) == spellKnown then
         isKnown = true
       elseif cosmeticStr and text == cosmeticStr and link
           and type(C_TransmogCollection) == "table"
@@ -842,12 +935,114 @@ local function inspectTooltipState(lines, link)
 end
 
 local function cacheVisualState(key, val)
-  if not key then return end
-  if stateCacheCount >= 512 then
-    Compat.InvalidateKnownCache()
+  stateCache:set(key, val)
+end
+
+local function addJournalIconEntry(byIcon, icon, name)
+  if not icon or type(name) ~= "string" or name == "" then return end
+  local bucket = byIcon[icon]
+  if not bucket then
+    byIcon[icon] = { name }
+  else
+    bucket[#bucket + 1] = name
   end
-  if stateCache[key] == nil then stateCacheCount = stateCacheCount + 1 end
-  stateCache[key] = val
+end
+
+local function matchJournalByIcon(byIcon, icon, itemName)
+  local bucket = icon and byIcon[icon]
+  if not bucket then return false end
+  for i = 1, #bucket do
+    if itemName:find(bucket[i], 1, true) then return true end
+  end
+  return false
+end
+
+local function getPetJournalCache()
+  if petJournalCache then return petJournalCache end
+  local cache = { bySpecies = {}, bySpell = {}, byIcon = {} }
+  if type(C_PetJournal) == "table" and type(C_PetJournal.GetNumPets) == "function" and type(C_PetJournal.GetPetInfoByIndex) == "function" then
+    local okN, numPets = pcall(C_PetJournal.GetNumPets)
+    numPets = okN and tonumber(numPets) or 0
+    for i = 1, numPets do
+      local okP, _, speciesID, owned, _, _, _, _, speciesName, icon = pcall(C_PetJournal.GetPetInfoByIndex, i)
+      if okP and owned then
+        if speciesID then cache.bySpecies[speciesID] = true end
+        addJournalIconEntry(cache.byIcon, icon, speciesName)
+      end
+    end
+  elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
+    local okN, num = pcall(GetNumCompanions, "CRITTER")
+    num = okN and tonumber(num) or 0
+    for i = 1, num do
+      local okC, _, creatureName, spellID, icon = pcall(GetCompanionInfo, "CRITTER", i)
+      if okC then
+        if spellID then cache.bySpell[spellID] = true end
+        addJournalIconEntry(cache.byIcon, icon, creatureName)
+      end
+    end
+  end
+  petJournalCache = cache
+  return cache
+end
+
+local function getMountJournalCache()
+  if mountJournalCache then return mountJournalCache end
+  local cache = { bySpell = {}, byIcon = {} }
+  if type(C_MountJournal) == "table" and type(C_MountJournal.GetNumMounts) == "function" and type(C_MountJournal.GetDisplayedMountInfo) == "function" then
+    local okN, num = pcall(C_MountJournal.GetNumMounts)
+    num = okN and tonumber(num) or 0
+    for i = 1, num do
+      local okM, creatureName, spellID, icon, _, _, _, _, _, _, _, isCollected = pcall(C_MountJournal.GetDisplayedMountInfo, i)
+      if okM and isCollected then
+        if spellID then cache.bySpell[spellID] = true end
+        addJournalIconEntry(cache.byIcon, icon, creatureName)
+      end
+    end
+  elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
+    local okN, num = pcall(GetNumCompanions, "MOUNT")
+    num = okN and tonumber(num) or 0
+    for i = 1, num do
+      local okC, _, creatureName, spellID, icon = pcall(GetCompanionInfo, "MOUNT", i)
+      if okC then
+        if spellID then cache.bySpell[spellID] = true end
+        addJournalIconEntry(cache.byIcon, icon, creatureName)
+      end
+    end
+  end
+  mountJournalCache = cache
+  return cache
+end
+
+local function isPetItemKnown(rec)
+  if rec.itemID and type(C_PetJournal) == "table"
+      and type(C_PetJournal.GetPetInfoByItemID) == "function"
+      and type(C_PetJournal.GetNumCollectedInfo) == "function" then
+    local okI, _, _, _, _, _, _, _, _, _, _, _, _, speciesID = pcall(C_PetJournal.GetPetInfoByItemID, rec.itemID)
+    if okI and speciesID then
+      local okC, num = pcall(C_PetJournal.GetNumCollectedInfo, speciesID)
+      if okC then return (tonumber(num) or 0) > 0 end
+    end
+  end
+  local cache = getPetJournalCache()
+  local _, spellID = Compat.HasItemSpell(rec.link or rec.itemID)
+  if spellID and cache.bySpell[spellID] then return true end
+  return matchJournalByIcon(cache.byIcon, rec.icon, rec.name)
+end
+
+local function isMountItemKnown(rec)
+  if rec.itemID and type(C_MountJournal) == "table"
+      and type(C_MountJournal.GetMountFromItem) == "function"
+      and type(C_MountJournal.GetMountInfoByID) == "function" then
+    local okM, mountID = pcall(C_MountJournal.GetMountFromItem, rec.itemID)
+    if okM and mountID then
+      local okI, _, _, _, _, _, _, _, _, _, _, isCollected = pcall(C_MountJournal.GetMountInfoByID, mountID)
+      if okI then return isCollected == true end
+    end
+  end
+  local cache = getMountJournalCache()
+  local _, spellID = Compat.HasItemSpell(rec.link or rec.itemID)
+  if spellID and cache.bySpell[spellID] then return true end
+  return matchJournalByIcon(cache.byIcon, rec.icon, rec.name)
 end
 
 local function computeBagItemVisualKind(bag, slot, rec)
@@ -855,8 +1050,9 @@ local function computeBagItemVisualKind(bag, slot, rec)
   local link = rec.link
   local itemID = rec.itemID
   local cacheKey = link or itemID
-  if cacheKey and stateCache[cacheKey] ~= nil then
-    return stateCache[cacheKey]
+  local cached = stateCache:get(cacheKey)
+  if cached ~= nil then
+    return cached
   end
 
   -- 1. Caged Battle Pet
@@ -898,60 +1094,20 @@ local function computeBagItemVisualKind(bag, slot, rec)
   end
 
   -- 4. Tooltip scan (Already Known + Unusable red requirement lines)
-  local lines = scanBagTooltipLines(bag, slot, link)
-  local gotLines = (#lines > 0)
+  local lines, lineCount = scanBagTooltipLines(bag, slot, link)
+  local gotLines = (lineCount > 0)
   local isKnown, isUnusable = false, false
   if gotLines then
-    isKnown, isUnusable = inspectTooltipState(lines, link)
+    isKnown, isUnusable = inspectTooltipState(lines, lineCount, link)
   end
 
-  -- 5. Companion Pet / Mount journal fallback (Classic/Forever/TBC/Retail)
+  -- 5. Companion Pet / Mount journal fallback (O(1) itemID / lazy cached lookup)
   if not isKnown and rec.classID == 15 and rec.name and rec.name ~= "" then
     local scid = tonumber(rec.subClassID) or 0
     if scid == 2 then
-      if type(C_PetJournal) == "table" and type(C_PetJournal.GetNumPets) == "function" and type(C_PetJournal.GetPetInfoByIndex) == "function" then
-        local okN, _, numOwned = pcall(C_PetJournal.GetNumPets)
-        numOwned = okN and tonumber(numOwned) or 0
-        for i = 1, numOwned do
-          local okP, _, _, owned, _, _, _, _, speciesName, icon = pcall(C_PetJournal.GetPetInfoByIndex, i)
-          if okP and owned and icon == rec.icon and type(speciesName) == "string" and rec.name:find(speciesName, 1, true) then
-            isKnown = true
-            break
-          end
-        end
-      elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
-        local okN, num = pcall(GetNumCompanions, "CRITTER")
-        num = okN and tonumber(num) or 0
-        for i = 1, num do
-          local okC, _, creatureName, _, icon = pcall(GetCompanionInfo, "CRITTER", i)
-          if okC and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
-            isKnown = true
-            break
-          end
-        end
-      end
+      isKnown = isPetItemKnown(rec)
     elseif scid == 5 then
-      if type(C_MountJournal) == "table" and type(C_MountJournal.GetNumMounts) == "function" and type(C_MountJournal.GetDisplayedMountInfo) == "function" then
-        local okN, num = pcall(C_MountJournal.GetNumMounts)
-        num = okN and tonumber(num) or 0
-        for i = 1, num do
-          local okM, creatureName, _, icon, _, _, _, _, _, _, _, isCollected = pcall(C_MountJournal.GetDisplayedMountInfo, i)
-          if okM and isCollected and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
-            isKnown = true
-            break
-          end
-        end
-      elseif type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
-        local okN, num = pcall(GetNumCompanions, "MOUNT")
-        num = okN and tonumber(num) or 0
-        for i = 1, num do
-          local okC, _, creatureName, _, icon = pcall(GetCompanionInfo, "MOUNT", i)
-          if okC and icon == rec.icon and type(creatureName) == "string" and rec.name:find(creatureName, 1, true) then
-            isKnown = true
-            break
-          end
-        end
-      end
+      isKnown = isMountItemKnown(rec)
     end
   end
 
@@ -1104,16 +1260,16 @@ local function subtypeHas(rec, patterns)
 end
 
 local function isItemSpellPresent(item)
-  if not item then return false end
+  if not item then return false, nil end
   if type(C_Item) == "table" and type(C_Item.GetItemSpell) == "function" then
-    local ok, sp = pcall(C_Item.GetItemSpell, item)
-    if ok and sp ~= nil and sp ~= "" then return true end
+    local ok, sp, spID = pcall(C_Item.GetItemSpell, item)
+    if ok and sp ~= nil and sp ~= "" then return true, tonumber(spID) end
   end
   if type(GetItemSpell) == "function" then
-    local ok, sp = pcall(GetItemSpell, item)
-    if ok and sp ~= nil and sp ~= "" then return true end
+    local ok, sp, spID = pcall(GetItemSpell, item)
+    if ok and sp ~= nil and sp ~= "" then return true, tonumber(spID) end
   end
-  return false
+  return false, nil
 end
 Compat.HasItemSpell = isItemSpellPresent
 
@@ -1146,9 +1302,9 @@ function Compat.IsProtectedUpgrade(rec)
   return false
 end
 
-local function isItemUsable(item)
+local function isItemUsable(item, skipSpellCheck)
   if not item then return false end
-  if isItemSpellPresent(item) then return true end
+  if not skipSpellCheck and isItemSpellPresent(item) then return true end
   if type(C_Item) == "table" and type(C_Item.IsUsableItem) == "function" then
     local ok, usable = pcall(C_Item.IsUsableItem, item)
     if ok and (usable == true or usable == 1) then return true end
@@ -1185,15 +1341,16 @@ local function getTooltipActionFlags(rec)
     return { hasUse = false, hasOpen = false, useWeapon = false, useLure = false, usePoison = false, useMana = false, useHealth = false }
   end
   local cacheKey = rec.link or rec.itemID
-  if cacheKey and actionScanCache[cacheKey] then
-    return actionScanCache[cacheKey]
+  local cached = actionScanCache:get(cacheKey)
+  if cached then
+    return cached
   end
-  local lines = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
+  local lines, lineCount = scanBagTooltipLines(rec.bag, rec.slot, rec.link)
   local nativeUse = type(_G.ITEM_SPELL_TRIGGER_ONUSE) == "string" and Compat.LowerUTF8(_G.ITEM_SPELL_TRIGGER_ONUSE) or nil
   local nativeOpen = type(_G.ITEM_OPENABLE) == "string" and Compat.LowerUTF8(_G.ITEM_OPENABLE) or nil
   local isDE = type(GetLocale) == "function" and GetLocale() == "deDE"
   local flags = { hasUse = false, hasOpen = false, useWeapon = false, useLure = false, usePoison = false, useMana = false, useHealth = false }
-  for i = 2, #lines do
+  for i = 2, lineCount do
     local raw = stripColor(lines[i].lt or "")
     local low = Compat.LowerUTF8(raw:match("^%s*(.-)%s*$") or "")
     if low ~= "" then
@@ -1215,13 +1372,8 @@ local function getTooltipActionFlags(rec)
       end
     end
   end
-  if cacheKey and #lines > 0 then
-    if actionScanCacheCount >= 512 then
-      for k in pairs(actionScanCache) do actionScanCache[k] = nil end
-      actionScanCacheCount = 0
-    end
-    actionScanCache[cacheKey] = flags
-    actionScanCacheCount = actionScanCacheCount + 1
+  if cacheKey and lineCount > 0 then
+    actionScanCache:set(cacheKey, flags)
   end
   return flags
 end
@@ -1386,7 +1538,7 @@ function Compat.GetPrimaryBagAction(rec)
 
   local itemRef = rec.link or rec.itemID
   local hasSpell = isItemSpellPresent(itemRef)
-  local usableFast = hasSpell or isItemUsable(itemRef)
+  local usableFast = hasSpell or isItemUsable(itemRef, true)
   local scanFlags = nil
   local function flags()
     if not scanFlags then scanFlags = getTooltipActionFlags(rec) end
@@ -1493,9 +1645,9 @@ function Compat.DebugPrintKnown()
       if rec and not rec.empty and needsTooltipVisualScan(rec) then
         local kind = computeBagItemVisualKind(bag, slot, rec)
         if kind ~= "normal" or rec.classID == 9 then
-          local lines = scanBagTooltipLines(bag, slot, rec.link)
+          local _, lineCount = scanBagTooltipLines(bag, slot, rec.link)
           ns.Print(string.format("  [%d:%d] %s (class=%s) -> %s (%d lines)",
-            bag, slot, tostring(rec.name), tostring(rec.classID), tostring(kind), #lines))
+            bag, slot, tostring(rec.name), tostring(rec.classID), tostring(kind), lineCount))
         end
       end
     end
@@ -2013,6 +2165,58 @@ local function disablePixelSnap(tex)
   if type(tex) ~= "table" then return end
   if type(tex.SetSnapToPixelGrid) == "function" then pcall(tex.SetSnapToPixelGrid, tex, false) end
   if type(tex.SetTexelSnappingBias) == "function" then pcall(tex.SetTexelSnappingBias, tex, 0) end
+end
+Compat.DisablePixelSnap = disablePixelSnap
+
+function Compat.SetShadow(fs)
+  if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 0.95)
+  end
+  return fs
+end
+
+function Compat.CreateSection(parent, text, ruleColor)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetHeight(15)
+  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
+  row.label:SetPoint("LEFT", 0, 0)
+  row.label:SetText(text)
+  row.rule = row:CreateTexture(nil, "ARTWORK")
+  local rc = ruleColor or Compat.GetThemeColor("inkRule")
+  if type(rc) == "table" then
+    row.rule:SetColorTexture(rc[1], rc[2], rc[3], rc[4] or 0.6)
+  end
+  if Compat.RegisterThemedRule then Compat.RegisterThemedRule(row.rule) end
+  row.rule:SetHeight(1)
+  row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
+  row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+  return row
+end
+
+function Compat.CreateWoWButton(parent, width, height, text, onClick)
+  local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
+  if not ok or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
+  btn:SetSize(width, height)
+  if type(btn.SetText) == "function" then btn:SetText(text or "") end
+  ns.Fonts:Button(btn, height <= 22)
+  btn:SetScript("OnClick", onClick)
+  btn:HookScript("OnMouseDown", function()
+    Compat.NotifyInputActivity(false)
+  end)
+  return btn
+end
+
+function Compat.ApplyBoxBackdrop(frame, bgKey, bdKey, colors, edgeSize, opts)
+  if type(frame) ~= "table" or type(frame.SetBackdrop) ~= "function" then return end
+  frame:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = edgeSize or 1 })
+  local bg = (type(colors) == "table" and bgKey and colors[bgKey]) or (bgKey and Compat.GetThemeColor(bgKey))
+  local bd = (type(colors) == "table" and bdKey and colors[bdKey]) or (bdKey and Compat.GetThemeColor(bdKey))
+  if type(bg) == "table" then frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1) end
+  if type(bd) == "table" then frame:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4] or 1) end
+  if Compat.RegisterThemedBackdrop then
+    Compat.RegisterThemedBackdrop(frame, bgKey, bdKey, opts)
+  end
 end
 
 local function isTextureObject(obj)
@@ -2707,16 +2911,132 @@ Compat.SOURCE_ICONS = {
 }
 
 Compat.SOURCE_COLORS = {
-  bag  = { 1.00, 0.86, 0.16, 1.00 }, -- yellow (top-left corner)
-  bank = { 0.24, 0.72, 1.00, 1.00 }, -- blue (top-right corner)
-  mail = { 0.98, 0.98, 1.00, 1.00 }, -- white (bottom-left corner)
+  bag  = { 0.29, 0.87, 0.50, 1.00 }, -- green (top-left corner)
+  bank = { 0.38, 0.65, 0.98, 1.00 }, -- blue (top-right corner)
+  mail = { 0.98, 0.75, 0.14, 1.00 }, -- gold (bottom-left corner)
 }
 
 Compat.SOURCE_HEX = {
-  bag  = "ffdc28",
-  bank = "3db8ff",
-  mail = "ffffff",
+  bag  = "4ade80",
+  bank = "60a5fa",
+  mail = "fbbf24",
 }
+
+local CORNER_TRI_TEX = "Interface\\AddOns\\" .. ADDON .. "\\Media\\CornerTri.tga"
+
+local CORNER_TRI_COORDS = {
+  TOPLEFT     = { 0, 1, 0, 1 },
+  TOPRIGHT    = { 1, 0, 0, 1 },
+  BOTTOMLEFT  = { 0, 1, 1, 0 },
+  BOTTOMRIGHT = { 1, 0, 1, 0 },
+}
+
+local SOURCE_CORNERS = {
+  bag  = "TOPLEFT",
+  bank = "TOPRIGHT",
+  mail = "BOTTOMLEFT",
+}
+
+local function buildCornerTriTextures(frame, corner, color, sz)
+  local tc = CORNER_TRI_COORDS[corner] or CORNER_TRI_COORDS.BOTTOMLEFT
+  local anchor = CORNER_TRI_COORDS[corner] and corner or "BOTTOMLEFT"
+
+  local bg = frame:CreateTexture(nil, "OVERLAY", nil, 2)
+  bg:SetSize(sz, sz)
+  bg:SetPoint(anchor, frame, anchor, 0, 0)
+  bg:SetTexture(CORNER_TRI_TEX)
+  bg:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+  bg:SetVertexColor(0.04, 0.03, 0.02, 0.92)
+  disablePixelSnap(bg)
+
+  local fillSz = math.max(3, sz - 2)
+  local fill = frame:CreateTexture(nil, "OVERLAY", nil, 3)
+  fill:SetSize(fillSz, fillSz)
+  fill:SetPoint(anchor, frame, anchor, 0, 0)
+  fill:SetTexture(CORNER_TRI_TEX)
+  fill:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+  fill:SetVertexColor(color[1], color[2], color[3], color[4] or 1)
+  disablePixelSnap(fill)
+  return bg, fill
+end
+
+local function makeCornerTriangle(slot, corner, color)
+  local slotW = (type(slot.GetWidth) == "function" and tonumber(slot:GetWidth())) or 36
+  local sz = (slotW > 0 and slotW <= 28) and 8 or 10
+  local f = CreateFrame("Frame", nil, slot)
+  f:SetSize(sz, sz)
+  if corner == "TOPLEFT" then
+    f:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
+  elseif corner == "TOPRIGHT" then
+    f:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -2, -2)
+  else
+    f:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
+  end
+  f:SetFrameLevel((slot:GetFrameLevel() or 2) + 3)
+  f:EnableMouse(false)
+
+  buildCornerTriTextures(f, corner, color, sz)
+  f.corner = corner
+  f.color = color
+  f:Hide()
+  return f
+end
+
+local function makeCornerSwatchBox(parent, src, boxSz)
+  local okSw, sw = pcall(CreateFrame, "Frame", nil, parent, "BackdropTemplate")
+  if not okSw or type(sw) ~= "table" then sw = CreateFrame("Frame", nil, parent) end
+  sw:SetSize(boxSz, boxSz)
+  sw:EnableMouse(false)
+  if type(sw.SetBackdrop) == "function" then
+    sw:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    sw:SetBackdropColor(0.10, 0.08, 0.05, 0.92)
+    sw:SetBackdropBorderColor(0.32, 0.24, 0.14, 0.90)
+  end
+  local corner = SOURCE_CORNERS[src] or "BOTTOMLEFT"
+  local color = Compat.SOURCE_COLORS[src] or Compat.SOURCE_COLORS.bag
+  local tri = CreateFrame("Frame", nil, sw)
+  tri:SetSize(boxSz - 2, boxSz - 2)
+  tri:SetPoint("TOPLEFT", sw, "TOPLEFT", 1, -1)
+  tri:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", -1, 1)
+  buildCornerTriTextures(tri, corner, color, boxSz - 2)
+  sw.tri = tri
+  return sw
+end
+
+function Compat.CreateSourceLegend(parent)
+  local legend = CreateFrame("Frame", nil, parent)
+  legend:SetHeight(16)
+  legend:EnableMouse(false)
+  legend.items = {}
+  local order = {
+    { src = "bag",  key = "chkSearchBags" },
+    { src = "bank", key = "srcBank" },
+    { src = "mail", key = "chkSearchMail" },
+  }
+  for i, spec in ipairs(order) do
+    local sw = makeCornerSwatchBox(legend, spec.src, 11)
+    local lbl = ns.Fonts:Ink(legend, "OVERLAY", "DisableSmall")
+    lbl:SetText(ns.L(spec.key))
+    legend.items[i] = { src = spec.src, key = spec.key, sw = sw, lbl = lbl }
+  end
+  function legend:SyncLayout()
+    local x = 0
+    for i, it in ipairs(self.items) do
+      if i > 1 then x = x + 6 end
+      it.lbl:SetText(ns.L(it.key))
+      it.sw:ClearAllPoints()
+      it.sw:SetPoint("LEFT", self, "LEFT", x, 0)
+      x = x + 13
+      it.lbl:ClearAllPoints()
+      it.lbl:SetPoint("LEFT", self, "LEFT", x, 0)
+      local tw = (type(it.lbl.GetStringWidth) == "function" and it.lbl:GetStringWidth()) or (#tostring(it.lbl:GetText() or "") * 5.5)
+      x = x + math.ceil(tw)
+    end
+    self:SetWidth(math.max(10, x))
+  end
+  legend:SyncLayout()
+  return legend
+end
 
 function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
   local btn = CreateFrame("Button", nil, parent)
@@ -2731,20 +3051,11 @@ function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
   local leftAnchor = cb
   local swatchExtra = 0
   if swatchSrc and Compat.SOURCE_COLORS[swatchSrc] then
-    local okSw, sw = pcall(CreateFrame, "Frame", nil, btn, "BackdropTemplate")
-    if not okSw or type(sw) ~= "table" then sw = CreateFrame("Frame", nil, btn) end
-    sw:SetSize(9, 9)
+    local sw = makeCornerSwatchBox(btn, swatchSrc, 11)
     sw:SetPoint("LEFT", cb, "RIGHT", 1, 0)
-    sw:EnableMouse(false)
-    if type(sw.SetBackdrop) == "function" then
-      sw:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-      local c = Compat.SOURCE_COLORS[swatchSrc]
-      sw:SetBackdropColor(c[1], c[2], c[3], 1)
-      sw:SetBackdropBorderColor(0.12, 0.08, 0.04, 0.95)
-    end
     btn.swatch = sw
     leftAnchor = sw
-    swatchExtra = 12
+    swatchExtra = 13
   end
 
   local lbl = ns.Fonts:Ink(btn, "OVERLAY", "NormalSmall")
@@ -2781,51 +3092,6 @@ function Compat.CreateMiniCheck(parent, labelText, onToggle, swatchSrc)
   btn:HookScript("OnEnter", function() if type(cb.LockHighlight) == "function" then cb:LockHighlight() end end)
   btn:HookScript("OnLeave", function() if type(cb.UnlockHighlight) == "function" then cb:UnlockHighlight() end end)
   return btn
-end
-
-local function makeCornerTriangle(slot, corner, color)
-  local slotW = (type(slot.GetWidth) == "function" and tonumber(slot:GetWidth())) or 36
-  local sz = (slotW > 0 and slotW <= 28) and 8 or 10
-  local f = CreateFrame("Frame", nil, slot)
-  f:SetSize(sz, sz)
-  if corner == "TOPLEFT" then
-    f:SetPoint("TOPLEFT", slot, "TOPLEFT", 2, -2)
-  elseif corner == "TOPRIGHT" then
-    f:SetPoint("TOPRIGHT", slot, "TOPRIGHT", -2, -2)
-  else
-    f:SetPoint("BOTTOMLEFT", slot, "BOTTOMLEFT", 2, 2)
-  end
-  f:SetFrameLevel((slot:GetFrameLevel() or 2) + 3)
-  f:EnableMouse(false)
-
-  local function addStrip(layer, subLvl, w, row, r, g, b, a)
-    local t = f:CreateTexture(nil, layer, nil, subLvl)
-    t:SetSize(w, 1)
-    if corner == "TOPLEFT" then
-      t:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -row)
-    elseif corner == "TOPRIGHT" then
-      t:SetPoint("TOPRIGHT", f, "TOPRIGHT", 0, -row)
-    else
-      t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, row)
-    end
-    t:SetColorTexture(r, g, b, a)
-    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
-    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
-    return t
-  end
-
-  -- Dark diagonal backing + crisp colored corner triangle (zero external assets, 45-deg smooth edge)
-  for row = 0, sz - 1 do
-    addStrip("OVERLAY", 2, sz - row, row, 0.04, 0.03, 0.02, 0.92)
-  end
-  local fillSz = math.max(3, sz - 2)
-  for row = 0, fillSz - 1 do
-    addStrip("OVERLAY", 3, fillSz - row, row, color[1], color[2], color[3], color[4] or 1)
-  end
-  f.corner = corner
-  f.color = color
-  f:Hide()
-  return f
 end
 
 function Compat.AttachSourceBadges(slot)

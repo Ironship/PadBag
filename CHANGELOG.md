@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.32
+
+- **Compact Top Toolbar & Full-Width 15-Column Bag Grid**:
+  - Moved the 6 category filter pills (*All*, *Gear*, *Use*, *Trade*, *Quest*, *Junk*) and 4 primary action buttons (*Sort*, *Restack*, *Sell Junk*, *Group*) into a single-row 24px `topBar` beside the flexible Search box, removing the permanent right sidebar so the bag grid spans the full window width (default `bagCols = 15`).
+  - Kept the bottom footer bar focused on the compact item inspector, equipped bags strip, free/total slots, and gold.
+- **Collapsible Category Groups, 800p ScrollFrame & Docked Action Drawer**:
+  - Turned category group headers into clickable, gamepad-focusable collapse/expand buttons (`UI-MinusButton-Up` / `UI-PlusButton-Up`, persisted in `PadBagDB.collapsedGroups`) with combat-safe deferred hiding (`_pendingCombatRefresh`).
+  - Added a viewport-clamped `ScrollFrame` for 180-slot / 7-group views on 800p screens, upgraded `PadBagItemMenu` into a docked right-edge item action drawer (icon, quality border, `ilvl`/bind metadata, full-width actions, and 4s armed *Delete*), and added the unified `CornerTri.tga` Source Legend to *Alts* and *Search*.
+- **Gamepad UX**:
+  - Added **`L3` (`PADLSTICK`)** quick zone jump (*Bags* grid ↔ top toolbar, Left ↔ Right panes on *Alts*/*Search*/*Settings*), **Right-Stick vertical** grid scrolling (`±64px`) and pagination, layered **`B` (`PAD2`)** drawer/alt/filter back before closing bags, horizontal row wrapping on D-Pad edges, and skipping of disabled buttons (`pbDimmed`).
+- **Performance, Memory/GC & Critical Sort Fixes**:
+  - Fixed `Engine:Step()` spinning per-frame and aborting sort prematurely after 240 frames when slots were locked (moving `anyLockedInBags` before `opsCount` and updating `lastActionTime`), added `Engine:OnLockChanged()`, replaced `O(N²)` `NeedsSort()` with an `O(N)` cached pass using pre-lowercased names, protected Reagent and Specialty bags in `FindNextCombinePair()`, and replaced permanent slot-pair blacklisting with a 3-retry transient policy cleared on confirmed bag updates.
+  - Switched `LayoutPanes()` to `_layoutGen` incremental updates with strict `InCombatLockdown()` guards on secure `ContainerFrameItemButtonTemplate` slots, throttled cursor badge `IsGamepadMode()` polling, fixed `pbRec` vs `rec` breaking the 4s delete disarm timer, cleared stale `inspectedItem` on hide, and fixed partial `InstallBagHooks()` locking.
+  - Made `PLAYER_MONEY`, `ITEM_LOCK_CHANGED`, and `fadeWhenMoving*` lightweight incremental updates, removed `TRADE_SKILL_UPDATE` tooltip wipes, registered `GET_ITEM_INFO_RECEIVED`, cached `GetBagItemBindState`, replaced 512-entry hard wipes with 2-generation bounded caches, eliminated per-line tooltip tables and `O(items × 1200)` pet/mount journal scans, replaced 18-strip corner badges with 2-texture `Media/CornerTri.tga` badges, removed duplicate `isItemSpellPresent`, and guarded `GetWidth()`/`GetHeight()` fallbacks with `posDim` to prevent first-open layout glitches.
+
 ## 0.1.31
 
 - **Right-Side Labeled Filters & Actions Sidebar + Smart Grey-Out**:

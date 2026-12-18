@@ -12,6 +12,9 @@ local Engine = {
   soldCount = 0,
   soldValue = 0,
   skipped = {},
+  _bagRev = 0,
+  _needsSortCache = nil,
+  _uncachedItems = {},
   statusText = nil,
   lastSummary = nil,
   entries = {},
@@ -129,6 +132,9 @@ function Engine:BuildSlotRecord(bag, slot, bagMeta)
 
   local name, _, infoQuality, baseIlvl, _, itemType, itemSubType, maxStack, equipLoc, infoIcon, sellPrice, classID, subClassID, bindType, _, _, isCraftingReagent =
     ns.Compat.GetItemInfo(info.link or info.itemID)
+  if name == nil and info.itemID then
+    self._uncachedItems[info.itemID] = true
+  end
   if classID == nil then
     local _, _, _, instEquipLoc, instIcon, instClassID, instSubClassID = ns.Compat.GetItemInfoInstant(info.link or info.itemID)
     classID = instClassID
@@ -189,7 +195,12 @@ local function matchesSearch(rec, q)
   if q == "soulbound" or q == "bop" then return rec.isBound == true end
   if q == "reagent" or q == "trade" then return rec.category == "trade" or rec.isCraftingReagent end
   if q == "gear" or q == "equip" then return rec.category == "gear" end
-  if ns.Compat.LowerUTF8(rec.name):find(q, 1, true) then return true end
+  local lowName = rec._lowName
+  if not lowName then
+    lowName = ns.Compat.LowerUTF8(rec.name)
+    rec._lowName = lowName
+  end
+  if lowName:find(q, 1, true) then return true end
   if rec.itemType ~= "" and ns.Compat.LowerUTF8(rec.itemType):find(q, 1, true) then return true end
   if rec.itemSubType ~= "" and ns.Compat.LowerUTF8(rec.itemSubType):find(q, 1, true) then return true end
   return false
@@ -302,6 +313,7 @@ function Engine:Finish(reason, customSummary)
   local mode = self.mode
   self.running = false
   self.mode = nil
+  self._needsSortCache = nil
   ticker:Hide()
 
   if not wasRunning then return end
@@ -349,11 +361,33 @@ local function anyLockedInBags(bagIDs)
   return false
 end
 
+local MAX_PAIR_RETRIES = 3
+
+local function resolveCombineDirection(prev, cur)
+  local prevSpec = prev.isReagent or prev.bagType ~= 0
+  local curSpec = cur.isReagent or cur.bagType ~= 0
+  if not prevSpec and not curSpec then
+    return cur, prev
+  elseif prevSpec and not curSpec then
+    -- General -> Reagent/Specialty
+    return cur, prev
+  elseif not prevSpec and curSpec then
+    -- General -> Reagent/Specialty (never pull out of Reagent/Specialty!)
+    return prev, cur
+  elseif prev.isReagent == cur.isReagent and prev.bagType == cur.bagType then
+    -- Same specialty or reagent bag type
+    return cur, prev
+  end
+  return nil, nil
+end
+
 function Engine:FindNextCombinePair(ignoreSkipped)
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
   local partials = {}
   for _, bag in ipairs(bagIDs) do
     local meta = ns.Compat.GetBagMeta(bag)
+    local isReagent = meta.isReagent == true
+    local bagType = tonumber(meta.bagType) or 0
     for slot = 1, meta.slots do
       local info = ns.Compat.GetBagItemInfo(bag, slot)
       if info and info.itemID and not info.locked then
@@ -361,14 +395,27 @@ function Engine:FindNextCombinePair(ignoreSkipped)
         maxStack = tonumber(maxStack) or 1
         if maxStack > 1 and info.count < maxStack then
           local key = info.itemID
-          local prev = partials[key]
-          if prev then
-            local pairKey = string.format("%d:%d>%d:%d", bag, slot, prev.bag, prev.slot)
-            if ignoreSkipped or not self.skipped[pairKey] then
-              return bag, slot, prev.bag, prev.slot, pairKey
+          local cur = {
+            bag = bag,
+            slot = slot,
+            count = info.count,
+            bagType = bagType,
+            isReagent = isReagent,
+          }
+          local bucket = partials[key]
+          if bucket then
+            for i = 1, #bucket do
+              local src, dst = resolveCombineDirection(bucket[i], cur)
+              if src and dst then
+                local pairKey = string.format("%d:%d:%d>%d:%d:%d", src.bag, src.slot, key, dst.bag, dst.slot, key)
+                if ignoreSkipped or (self.skipped[pairKey] or 0) < MAX_PAIR_RETRIES then
+                  return src.bag, src.slot, dst.bag, dst.slot, pairKey
+                end
+              end
             end
+            bucket[#bucket + 1] = cur
           else
-            partials[key] = { bag = bag, slot = slot, count = info.count, bagType = meta.bagType, isReagent = meta.isReagent }
+            partials[key] = { cur }
           end
         end
       end
@@ -380,7 +427,7 @@ end
 local function sortComparator(a, b, mode)
   if mode == "quality" then
     if a.quality ~= b.quality then return a.quality > b.quality end
-    local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+    local na, nb = a._lowName or "", b._lowName or ""
     if na ~= nb then return na < nb end
     if a.itemID ~= b.itemID then return a.itemID < b.itemID end
     return a.count > b.count
@@ -392,17 +439,18 @@ local function sortComparator(a, b, mode)
   if a.quality ~= b.quality then return a.quality > b.quality end
   local ia, ib = a.ilvl or 0, b.ilvl or 0
   if ia ~= ib then return ia > ib end
-  local na, nb = ns.Compat.LowerUTF8(a.name), ns.Compat.LowerUTF8(b.name)
+  local na, nb = a._lowName or "", b._lowName or ""
   if na ~= nb then return na < nb end
   if a.itemID ~= b.itemID then return a.itemID < b.itemID end
   return a.count > b.count
 end
 
-function Engine:FindNextSortSwap(ignoreSkipped)
+function Engine:CollectGeneralSortData()
   -- Sort general-purpose bags (bagType == 0, non-reagent, non-keyring) safely without violating bag families.
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
   local slots = {}
   local items = {}
+  local lowerUTF8 = ns.Compat.LowerUTF8
 
   for _, bag in ipairs(bagIDs) do
     local meta = ns.Compat.GetBagMeta(bag)
@@ -411,36 +459,59 @@ function Engine:FindNextSortSwap(ignoreSkipped)
         local rec = self:BuildSlotRecord(bag, slot, meta)
         slots[#slots + 1] = rec
         if not rec.empty then
+          if not rec._lowName then rec._lowName = lowerUTF8(rec.name) end
           items[#items + 1] = rec
         end
       end
     end
   end
 
-  if #items <= 1 then return nil end
+  if #items <= 1 then return slots, items, nil end
 
   local sortMode = (ns.db and ns.db.sortMode) or "category"
   local desired = {}
   for i = 1, #items do desired[i] = items[i] end
   table.sort(desired, function(a, b) return sortComparator(a, b, sortMode) end)
+  return slots, items, desired
+end
+
+function Engine:FindNextSortSwap(ignoreSkipped)
+  local slots, items, desired = self:CollectGeneralSortData()
+  if not desired or #items <= 1 then return nil end
+
+  local bySig = {}
+  for j = 1, #slots do
+    local s = slots[j]
+    if not s.empty and not s.locked then
+      local sig = string.format("%d:%d:%d", s.itemID or 0, s.count or 1, s.quality or 1)
+      local bucket = bySig[sig]
+      if not bucket then
+        bySig[sig] = { j }
+      else
+        bucket[#bucket + 1] = j
+      end
+    end
+  end
 
   local reverse = ns.db and ns.db.sortReverse == true
   for rank = 1, #desired do
     local targetIdx = reverse and (#slots - rank + 1) or rank
     local dst = slots[targetIdx]
     local want = desired[rank]
-    if dst and want then
+    if dst and want and not dst.locked then
       local same = (not dst.empty) and dst.itemID == want.itemID and dst.count == want.count and dst.quality == want.quality
       if not same then
-        -- Find a matching instance of `want` at a later/different position that isn't already settled.
-        for j = 1, #slots do
-          local s = slots[j]
-          if j ~= targetIdx and not s.empty and not s.locked and not dst.locked
-              and s.itemID == want.itemID and s.count == want.count and s.quality == want.quality then
+        local sig = string.format("%d:%d:%d", want.itemID or 0, want.count or 1, want.quality or 1)
+        local bucket = bySig[sig]
+        if bucket then
+          for bi = 1, #bucket do
+            local j = bucket[bi]
+            local s = slots[j]
             local alreadySettled = reverse and (j > targetIdx) or (j < targetIdx)
-            if not alreadySettled then
-              local swapKey = string.format("%d:%d<>%d:%d", s.bag, s.slot, dst.bag, dst.slot)
-              if ignoreSkipped or not self.skipped[swapKey] then
+            if j ~= targetIdx and not alreadySettled then
+              local swapKey = string.format("%d:%d:%d<>%d:%d:%d",
+                s.bag, s.slot, s.itemID or 0, dst.bag, dst.slot, dst.itemID or 0)
+              if ignoreSkipped or (self.skipped[swapKey] or 0) < MAX_PAIR_RETRIES then
                 return s.bag, s.slot, dst.bag, dst.slot, swapKey
               end
             end
@@ -458,8 +529,36 @@ function Engine:NeedsSort()
   if mode == "native" and ns.Compat.HasNativeSort() then
     return ((self.stats and self.stats.usedSlots) or 0) > 1
   end
-  if self:FindNextCombinePair(true) ~= nil then return true end
-  return self:FindNextSortSwap(true) ~= nil
+  local reverse = (ns.db and ns.db.sortReverse == true) and "1" or "0"
+  local cacheKey = mode .. ":" .. reverse .. ":" .. tostring(self._bagRev or 0)
+  if self._needsSortCache and self._needsSortCache.key == cacheKey then
+    return self._needsSortCache.val
+  end
+
+  local needed = false
+  if self:FindNextCombinePair(true) ~= nil then
+    needed = true
+  else
+    local slots, items, desired = self:CollectGeneralSortData()
+    if desired and #items > 1 then
+      local rev = (reverse == "1")
+      for rank = 1, #desired do
+        local targetIdx = rev and (#slots - rank + 1) or rank
+        local dst = slots[targetIdx]
+        local want = desired[rank]
+        if dst and want then
+          local same = (not dst.empty) and dst.itemID == want.itemID and dst.count == want.count and dst.quality == want.quality
+          if not same then
+            needed = true
+            break
+          end
+        end
+      end
+    end
+  end
+
+  self._needsSortCache = { key = cacheKey, val = needed }
+  return needed
 end
 
 function Engine:FindNextJunkSlot()
@@ -493,12 +592,6 @@ function Engine:Step()
   if self.mode == "selljunk" then interval = math.max(interval, 0.12) end
   if now - (self.lastActionTime or 0) < interval then return end
 
-  self.opsCount = (self.opsCount or 0) + 1
-  if self.opsCount > self.maxOps then
-    self:Finish("done")
-    return
-  end
-
   if self.mode == "selljunk" then
     if ns.Compat.GetInteractionContext() ~= "merchant" then
       self:Finish("done")
@@ -506,6 +599,11 @@ function Engine:Step()
     end
     local rec, key = self:FindNextJunkSlot()
     if not rec then
+      self:Finish("done")
+      return
+    end
+    self.opsCount = (self.opsCount or 0) + 1
+    if self.opsCount > self.maxOps then
       self:Finish("done")
       return
     end
@@ -521,7 +619,16 @@ function Engine:Step()
   end
 
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
-  if anyLockedInBags(bagIDs) then return end
+  if anyLockedInBags(bagIDs) then
+    self.lastActionTime = now
+    return
+  end
+
+  self.opsCount = (self.opsCount or 0) + 1
+  if self.opsCount > self.maxOps then
+    self:Finish("done")
+    return
+  end
 
   if type(ClearCursor) == "function" then pcall(ClearCursor) end
 
@@ -529,7 +636,7 @@ function Engine:Step()
   local sBag, sSlot, dBag, dSlot, pairKey = self:FindNextCombinePair()
   if sBag then
     self.lastActionTime = now
-    self.skipped[pairKey] = true
+    self.skipped[pairKey] = (self.skipped[pairKey] or 0) + 1
     ns.Compat.PickupBagItem(sBag, sSlot)
     ns.Compat.PickupBagItem(dBag, dSlot)
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
@@ -551,7 +658,7 @@ function Engine:Step()
       return
     end
     self.lastActionTime = now
-    self.skipped[swapKey] = true
+    self.skipped[swapKey] = (self.skipped[swapKey] or 0) + 1
     ns.Compat.PickupBagItem(aBag, aSlot)
     ns.Compat.PickupBagItem(bBag, bSlot)
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
@@ -595,6 +702,7 @@ function Engine:StartSort()
   local mode = (ns.db and ns.db.sortMode) or "category"
   if mode == "native" and ns.Compat.HasNativeSort() then
     ns.Compat.SortBagsNative()
+    self._needsSortCache = nil
     self.lastSummary = ns.L("statusSorted")
     self.statusText = self.lastSummary
     if ns.db and ns.db.printSummary then ns.Print(self.lastSummary) end
@@ -702,9 +810,25 @@ function Engine:DeleteItem(bag, slot)
   return false
 end
 
-function Engine:OnBagUpdate()
-  -- Allow immediate next tick once server confirms move/unlock.
+function Engine:OnLockChanged()
+  -- Allow immediate next tick once server confirms unlock, without invalidating bag rev.
   if self.running then
     self.lastActionTime = 0
+  end
+end
+
+function Engine:OnBagUpdate()
+  self._bagRev = (self._bagRev or 0) + 1
+  self._needsSortCache = nil
+  -- Allow immediate next tick once server confirms move/unlock, and clear transient retries.
+  if self.running then
+    self.lastActionTime = 0
+    if self.mode == "sort" or self.mode == "combine" then
+      for k, v in pairs(self.skipped) do
+        if type(v) == "number" and v < MAX_PAIR_RETRIES then
+          self.skipped[k] = nil
+        end
+      end
+    end
   end
 end

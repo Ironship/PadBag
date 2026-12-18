@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.31"
+  or "0.1.32"
 
 local DEFAULTS = {
   enabled = true,
@@ -38,7 +38,7 @@ local DEFAULTS = {
   panelScale = 100,         -- 75..135 (%)
   fontScale = 100,          -- 75..150 (%) text-only size, independent of panelScale
   theme = "classic",        -- "classic" | "modern" | "transparent" | "midnight"
-  bagCols = 12,             -- 8..16 columns in dynamic bag grid
+  bagCols = 15,             -- 8..16 columns in dynamic bag grid
   slotSize = 38,            -- 32..48 px slot size
   panelAlpha = 95,          -- 15..100 (%)
   fadeWhenMoving = true,    -- fade entire PadBag window while moving
@@ -48,6 +48,7 @@ local DEFAULTS = {
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
   panelPos = nil,
+  collapsedGroups = {},     -- [groupKey] = true
   chars = {},               -- [realmKey][charName] = { class, money, used, total, free, lastSeen, items = { ... } }
 }
 
@@ -69,6 +70,7 @@ local function ensureDB()
     end
   end
   if type(PadBagDB.chars) ~= "table" then PadBagDB.chars = {} end
+  if type(PadBagDB.collapsedGroups) ~= "table" then PadBagDB.collapsedGroups = {} end
   ns.db = PadBagDB
 end
 
@@ -125,6 +127,7 @@ function ns.SaveCurrentCharacterSnapshot()
   local items = {}
   local totalSlots, freeSlots, usedSlots = 0, 0, 0
   local bagIDs = ns.Compat.GetPlayerBagIDs(false)
+  ns._uncachedSnapItems = ns._uncachedSnapItems or {}
   for _, bag in ipairs(bagIDs) do
     local num = ns.Compat.GetBagNumSlots(bag)
     local free = ns.Compat.GetBagFreeSlots(bag)
@@ -136,6 +139,9 @@ function ns.SaveCurrentCharacterSnapshot()
       if info and info.itemID then
         usedSlots = usedSlots + 1
         local itemName = ns.Compat.GetItemInfo(info.link or info.itemID)
+        if itemName == nil then
+          ns._uncachedSnapItems[info.itemID] = true
+        end
         items[#items + 1] = {
           id = info.itemID,
           link = info.link,
@@ -167,6 +173,29 @@ function ns.SaveCurrentCharacterSnapshot()
     lastSeen = type(time) == "function" and time() or 0,
     items = items,
   }
+end
+
+function ns.UpdateCurrentCharacterMoney()
+  local money = (type(GetMoney) == "function" and GetMoney()) or 0
+  if not ns.db then return money end
+  local name = ns.Compat.GetPlayerName()
+  if type(name) ~= "string" or name == "" then return money end
+  local bucket = ns.db.chars and ns.db.chars[ns.RealmKey()]
+  local entry = bucket and bucket[name]
+  if type(entry) == "table" then
+    entry.money = money
+    if type(time) == "function" then entry.lastSeen = time() end
+  else
+    ns._bagDirty = true
+    if not ns._snapQueued then
+      ns._snapQueued = true
+      ns.ScheduleOnce("pb_snapshot", 0.35, function()
+        ns._snapQueued = false
+        ns.SaveCurrentCharacterSnapshot()
+      end)
+    end
+  end
+  return money
 end
 
 function ns.GetRealmCharacters()
@@ -220,6 +249,10 @@ function ns.Set(key, value)
     ns.UpdateInputHints()
   elseif key == "fontScale" then
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  elseif key == "fadeWhenMoving" or key == "fadeWhenMovingPct" or key == "dontFadeItemIcons" then
+    if ns.Panel and ns.Panel.UpdateMoveFade then ns.Panel:UpdateMoveFade(false) end
+    if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+    return
   elseif key == "theme" or key == "panelAlpha" then
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   elseif key == "enabled" then
@@ -290,6 +323,7 @@ local registeredEvents = {
   "BAG_UPDATE_DELAYED",
   "BAG_UPDATE_COOLDOWN",
   "ITEM_LOCK_CHANGED",
+  "GET_ITEM_INFO_RECEIVED",
   "PLAYER_MONEY",
   "CURRENCY_DISPLAY_UPDATE",
   "CURSOR_CHANGED",
@@ -315,7 +349,6 @@ local registeredEvents = {
   "GAME_PAD_ACTIVE_CHANGED",
   "LEARNED_SPELL_IN_TAB",
   "NEW_RECIPE_LEARNED",
-  "TRADE_SKILL_UPDATE",
   "SKILL_LINES_CHANGED",
   "PLAYER_LEVEL_UP",
   "PLAYER_SPECIALIZATION_CHANGED",
@@ -336,6 +369,7 @@ local function debouncedSnapshot()
   ns._snapQueued = true
   ns.ScheduleOnce("pb_snapshot", 0.35, function()
     ns._snapQueued = false
+    if ns.Engine then ns.Engine._needsSortCache = nil end
     ns.SaveCurrentCharacterSnapshot()
   end)
 end
@@ -426,7 +460,7 @@ local function interactionTypeToKind(interactionType)
   return nil
 end
 
-events:SetScript("OnEvent", function(_, event, arg1)
+events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
     if arg1 ~= ADDON then return end
     ensureDB()
@@ -461,6 +495,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
       ns.Compat.InitInputMode()
     end
+    if ns.Engine then ns.Engine._needsSortCache = nil end
     ns.SaveCurrentCharacterSnapshot()
     if ns.Panel and ns.Panel.InstallBagHooks then
       ns.Panel:InstallBagHooks()
@@ -472,6 +507,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     -- so opening bags for the very first time during combat never causes creation taint.
     if not ns.Compat.InCombat() and ns.Panel and ns.Panel.Create and not ns.Panel.frame then
       ns.Panel:Create()
+      if ns.Panel.Refresh then ns.Panel:Refresh() end
     end
     -- Hook AlreadyKnown slash command & color picker so /ak <color> updates PadBag live.
     if not ns._akHooked and ns.Compat.IsAlreadyKnownAddonLoaded and ns.Compat.IsAlreadyKnownAddonLoaded() then
@@ -496,12 +532,14 @@ events:SetScript("OnEvent", function(_, event, arg1)
 
   if event == "PLAYER_LOGOUT" then
     if ns._bagDirty or ns._snapQueued then
-      ns.SaveCurrentCharacterSnapshot()
+      if ns.Engine then ns.Engine._needsSortCache = nil end
+    ns.SaveCurrentCharacterSnapshot()
     end
     return
   end
 
   if event == "BAG_UPDATE_DELAYED" then
+    if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
     debouncedSnapshot()
     if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
@@ -511,9 +549,28 @@ events:SetScript("OnEvent", function(_, event, arg1)
   end
 
   if event == "ITEM_LOCK_CHANGED" then
-    if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
+    if ns.Engine and ns.Engine.OnLockChanged then ns.Engine:OnLockChanged() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "bags" then
-      ns.Panel:RequestRefresh()
+      if ns.Panel.RefreshSlotLock then
+        ns.Panel:RefreshSlotLock(arg1, arg2)
+      end
+    end
+    return
+  end
+
+  if event == "GET_ITEM_INFO_RECEIVED" then
+    if arg2 ~= false and arg1 ~= nil then
+      if ns._uncachedSnapItems and ns._uncachedSnapItems[arg1] then
+        ns._uncachedSnapItems[arg1] = nil
+        debouncedSnapshot()
+      end
+      if ns.Engine and ns.Engine._uncachedItems and ns.Engine._uncachedItems[arg1] then
+        ns.Engine._uncachedItems[arg1] = nil
+        ns.Engine._needsSortCache = nil
+        if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+          ns.Panel:RequestRefresh()
+        end
+      end
     end
     return
   end
@@ -540,9 +597,18 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "PLAYER_MONEY" or event == "CURRENCY_DISPLAY_UPDATE" then
-    if event == "PLAYER_MONEY" then debouncedSnapshot() end
+  if event == "PLAYER_MONEY" then
+    local money = ns.UpdateCurrentCharacterMoney()
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
+      if ns.Panel.RefreshMoney then
+        ns.Panel:RefreshMoney(money)
+      end
+    end
+    return
+  end
+
+  if event == "CURRENCY_DISPLAY_UPDATE" then
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "alts" then
       ns.Panel:RequestRefresh()
     end
     return
@@ -639,7 +705,7 @@ events:SetScript("OnEvent", function(_, event, arg1)
     return
   end
 
-  if event == "LEARNED_SPELL_IN_TAB" or event == "NEW_RECIPE_LEARNED" or event == "TRADE_SKILL_UPDATE"
+  if event == "LEARNED_SPELL_IN_TAB" or event == "NEW_RECIPE_LEARNED"
       or event == "SKILL_LINES_CHANGED" or event == "PLAYER_LEVEL_UP" or event == "PLAYER_SPECIALIZATION_CHANGED"
       or event == "NEW_PET_ADDED" or event == "NEW_MOUNT_ADDED" or event == "NEW_TOY_ADDED"
       or event == "COMPANION_LEARNED" or event == "TRANSMOG_COLLECTION_UPDATED" then
@@ -655,8 +721,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "INPUT_DEVICE_INTERFACE_TRANSITION" or event == "GAME_PAD_ACTIVE_CHANGED" then
     if event == "GAME_PAD_ACTIVE_CHANGED" and ns.Compat.SetLiveGamepadActive then
       ns.Compat.SetLiveGamepadActive(arg1 == true)
-    elseif ns.Compat and ns.Compat.IsGamepadMode then
-      ns.Compat.IsGamepadMode()
+    elseif ns.Compat then
+      if ns.Compat.InvalidateGamepadModeCache then ns.Compat.InvalidateGamepadModeCache() end
+      if ns.Compat.IsGamepadMode then ns.Compat.IsGamepadMode() end
     end
     if ns.Panel and ns.Panel.OnInputModeChanged then
       ns.Panel:OnInputModeChanged()
@@ -677,6 +744,7 @@ function ns.GetCachedBagItems(charName)
   ensureDB()
   -- Atomic flush: never serve stale bag data for the live character during cross-source reads!
   if ns._bagDirty or ns._snapQueued then
+    if ns.Engine then ns.Engine._needsSortCache = nil end
     ns.SaveCurrentCharacterSnapshot()
   end
   local out = {}
@@ -706,6 +774,7 @@ end
 
 function ns.GetCacheRev()
   if ns._bagDirty or ns._snapQueued then
+    if ns.Engine then ns.Engine._needsSortCache = nil end
     ns.SaveCurrentCharacterSnapshot()
   end
   local b = ns.db and ns.db.chars and ns.db.chars[ns.RealmKey()]

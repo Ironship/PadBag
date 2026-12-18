@@ -32,6 +32,7 @@ local Panel = {
   currPageNum = 1,
   deleteArmedUntil = 0,
   deleteArmedKey = nil,
+  _pendingCombatRefresh = false,
   itemOverlays = {},
 }
 ns.Panel = Panel
@@ -43,8 +44,6 @@ local DUAL_WIN_WIDTH = 688
 local DUAL_WIN_HEIGHT = 512
 local RIGHT_PANE_W = 286
 local ALTS_RIGHT_W = 216
-local SIDE_BAR_W = 136
-local SIDE_BAR_GAP = 10
 local SEARCH_RIGHT_W = 248
 local MAX_BAG_SLOTS = 200
 local ALTS_PER_PAGE = 6
@@ -88,6 +87,11 @@ local VALID_POINTS = {
   BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true,
 }
 
+local function posDim(v, fallback)
+  v = tonumber(v)
+  return (v and v > 1) and v or fallback
+end
+
 local CATEGORIES = {
   { key = "all",        labelKey = "catAll",    icon = "Interface\\Icons\\INV_Misc_Bag_08" },
   { key = "gear",       labelKey = "catGear",   icon = "Interface\\Icons\\INV_Chest_Chain_05" },
@@ -115,12 +119,19 @@ local function sortGroupItems(list, isEmpty)
     end)
     return
   end
+  local lowerUTF8 = ns.Compat.LowerUTF8
+  for i = 1, #list do
+    local item = list[i]
+    if not item._lowName then
+      item._lowName = lowerUTF8(item.name or "")
+    end
+  end
   table.sort(list, function(a, b)
     local qa, qb = tonumber(a.quality) or 1, tonumber(b.quality) or 1
     if qa ~= qb then return qa > qb end
     local ia, ib = tonumber(a.ilvl) or 0, tonumber(b.ilvl) or 0
     if ia ~= ib then return ia > ib end
-    local na, nb = ns.Compat.LowerUTF8(a.name or ""), ns.Compat.LowerUTF8(b.name or "")
+    local na, nb = a._lowName or "", b._lowName or ""
     if na ~= nb then return na < nb end
     return (tonumber(a.count) or 1) > (tonumber(b.count) or 1)
   end)
@@ -153,23 +164,11 @@ end
 ------------------------------------------------------------------------
 
 local function setShadow(fs)
-  if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
-    fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 0.95)
-  end
-  return fs
+  return ns.Compat.SetShadow(fs)
 end
 
 local function makeWoWButton(parent, width, height, text, onClick)
-  local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-  if not ok or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
-  btn:SetSize(width, height)
-  if type(btn.SetText) == "function" then btn:SetText(text or "") end
-  ns.Fonts:Button(btn, height <= 22)
-  btn:SetScript("OnClick", onClick)
-  btn:HookScript("OnMouseDown", function()
-    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-  end)
+  local btn = ns.Compat.CreateWoWButton(parent, width, height, text, onClick)
   btn:HookScript("OnEnter", function(self)
     if self.pbTip then
       Panel.hoverTip = self.pbTip
@@ -196,18 +195,7 @@ local function makeParchmentPane(parent)
 end
 
 local function makeSection(parent, text)
-  local row = CreateFrame("Frame", nil, parent)
-  row:SetHeight(15)
-  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
-  row.label:SetPoint("LEFT", 0, 0)
-  row.label:SetText(text)
-  row.rule = row:CreateTexture(nil, "ARTWORK")
-  row.rule:SetColorTexture(unpack(COLOR.inkRule))
-  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(row.rule) end
-  row.rule:SetHeight(1)
-  row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
-  row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-  return row
+  return ns.Compat.CreateSection(parent, text, COLOR.inkRule)
 end
 
 local function makeSearchBox(parent, placeholder, onChanged)
@@ -331,8 +319,7 @@ local function attachSlotHover(btn, visualParent)
   local function edge()
     local t = hover:CreateTexture(nil, "OVERLAY", nil, 6)
     t:SetColorTexture(1.0, 0.88, 0.32, 0.96)
-    if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
-    if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+    if ns.Compat and ns.Compat.DisablePixelSnap then ns.Compat.DisablePixelSnap(t) end
     return t
   end
   local top = edge()
@@ -738,7 +725,6 @@ end
 function Panel:InstallBagHooks()
   if self.hooksInstalled then return end
   if type(_G.Baganator) == "table" then return end
-  self.hooksInstalled = true
 
   local function shouldReplace()
     return ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not Panel.showingBlizzard
@@ -749,83 +735,100 @@ function Panel:InstallBagHooks()
     self:SuppressBlizzardBags(true)
   end
 
-  local lastToggleAt = 0
-  local function toggleOnce()
-    if Panel.showingBlizzard and not Panel._internalToggle then
-      -- Blizzard bags were just toggled open by the original handler; (re)anchor
-      -- the return button once they are actually shown.
-      ns.ScheduleOnce("pb_return_btn", 0.05, function() showReturnButton(true) end)
-      return
-    end
-    if Panel._internalToggle or not shouldReplace() then return end
-    local now = GetTime()
-    if (now - lastToggleAt) < 0.05 then return end
-    if Panel.lastAutoAt and (now - Panel.lastAutoAt) < 0.08 then return end
-    lastToggleAt = now
-    Panel:Toggle()
-  end
-
-  local AUTO_BAG_STACK_PATTERNS = {
-    "OpenAllBags",
-    "CloseAllBags",
-    "OpenAllBagsMatchingContext",
-    "OpenBackpack",
-    "CloseBackpack",
-    "OpenBag",
-    "CloseBag",
-    "MerchantFrame",
-    "BankFrame",
-    "MailFrame",
-    "SendMailFrame",
-    "TradeFrame",
-    "AuctionHouseFrame",
-    "AuctionFrame",
-    "PlayerInteractionFrameManager",
-  }
-
-  local function isAutomatedBagCall(stack)
-    if type(stack) ~= "string" or stack == "" then return false end
-    for _, pat in ipairs(AUTO_BAG_STACK_PATTERNS) do
-      if stack:find(pat, 1, true) then
-        return true
+  if not self._bagHookToggleOnce then
+    local lastToggleAt = 0
+    local function toggleOnce()
+      if Panel.showingBlizzard and not Panel._internalToggle then
+        -- Blizzard bags were just toggled open by the original handler; (re)anchor
+        -- the return button once they are actually shown.
+        ns.ScheduleOnce("pb_return_btn", 0.05, function() showReturnButton(true) end)
+        return
       end
+      if Panel._internalToggle or not shouldReplace() then return end
+      local now = GetTime()
+      if (now - lastToggleAt) < 0.05 then return end
+      if Panel.lastAutoAt and (now - Panel.lastAutoAt) < 0.08 then return end
+      lastToggleAt = now
+      Panel:Toggle()
     end
-    return false
-  end
 
-  -- Show the "PadBag" return button when the user opens Blizzard bags after clicking "Blizzard UI".
-  ensureReturnBtnHooks()
+    local AUTO_BAG_STACK_PATTERNS = {
+      "OpenAllBags",
+      "CloseAllBags",
+      "OpenAllBagsMatchingContext",
+      "OpenBackpack",
+      "CloseBackpack",
+      "OpenBag",
+      "CloseBag",
+      "MerchantFrame",
+      "BankFrame",
+      "MailFrame",
+      "SendMailFrame",
+      "TradeFrame",
+      "AuctionHouseFrame",
+      "AuctionFrame",
+      "PlayerInteractionFrameManager",
+    }
 
-  -- Hook Backpack & Bag bar buttons (read-only post-hooks).
-  local bagBtns = {}
-  if type(_G.MainMenuBarBackpackButton) == "table" then bagBtns[#bagBtns + 1] = _G.MainMenuBarBackpackButton end
-  for i = 0, 3 do
-    local b = _G["CharacterBag" .. i .. "Slot"]
-    if type(b) == "table" then bagBtns[#bagBtns + 1] = b end
-  end
-  if type(_G.CharacterReagentBag0Slot) == "table" then bagBtns[#bagBtns + 1] = _G.CharacterReagentBag0Slot end
-  for _, b in ipairs(bagBtns) do
-    if type(b.HookScript) == "function" then
-      b:HookScript("OnClick", function() toggleOnce() end)
+    local function isAutomatedBagCall(stack)
+      if type(stack) ~= "string" or stack == "" then return false end
+      for _, pat in ipairs(AUTO_BAG_STACK_PATTERNS) do
+        if stack:find(pat, 1, true) then
+          return true
+        end
+      end
+      return false
     end
-  end
 
-  if type(hooksecurefunc) == "function" then
-    local function directToggleOnly()
-      -- Inspect the full call stack (not a shallow slice) so Blizzard's automated
-      -- Merchant/Bank/Mail/AH OpenAllBags -> OpenBackpack/OpenBag -> ToggleBackpack_Combined
-      -- chain never toggles PadBag back closed right after OpenAuto() opened it.
+    self._bagHookToggleOnce = toggleOnce
+    self._bagHookDirectToggle = function()
       local stack = type(debugstack) == "function" and debugstack(2) or ""
       if isAutomatedBagCall(stack) then
         return
       end
       toggleOnce()
     end
+  end
+
+  -- Show the "PadBag" return button when the user opens Blizzard bags after clicking "Blizzard UI".
+  ensureReturnBtnHooks()
+
+  -- Hook Backpack & Bag bar buttons (read-only post-hooks); track individually so late-created frames aren't missed.
+  self._hookedBagBtns = self._hookedBagBtns or {}
+  local bagBtnTargets = { _G.MainMenuBarBackpackButton, _G.CharacterReagentBag0Slot }
+  for i = 0, 3 do
+    bagBtnTargets[#bagBtnTargets + 1] = _G["CharacterBag" .. i .. "Slot"]
+  end
+  local allBtnsHooked = true
+  for _, b in ipairs(bagBtnTargets) do
+    if type(b) == "table" and type(b.HookScript) == "function" then
+      if not self._hookedBagBtns[b] then
+        self._hookedBagBtns[b] = true
+        b:HookScript("OnClick", self._bagHookToggleOnce)
+      end
+    else
+      allBtnsHooked = false
+    end
+  end
+
+  self._hookedToggleFns = self._hookedToggleFns or {}
+  local allFnsHooked = false
+  if type(hooksecurefunc) == "function" then
+    allFnsHooked = true
     for _, fnName in ipairs({ "ToggleAllBags", "ToggleBackpack", "ToggleBag", "ToggleBackpack_Combined" }) do
       if type(_G[fnName]) == "function" then
-        hooksecurefunc(fnName, directToggleOnly)
+        if not self._hookedToggleFns[fnName] then
+          self._hookedToggleFns[fnName] = true
+          hooksecurefunc(fnName, self._bagHookDirectToggle)
+        end
+      elseif fnName ~= "ToggleBackpack_Combined" then
+        allFnsHooked = false
       end
     end
+  end
+
+  if allBtnsHooked and allFnsHooked then
+    self.hooksInstalled = true
   end
 end
 
@@ -898,7 +901,7 @@ function Panel:ApplyPosition()
   -- and stays cleanly on-screen alongside PadBank, PadMail, Merchant, Trade, Mail, AH, or Character!
   local compKind = self:GetCompanionInfo()
   local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
-  local bagW = (f:GetWidth() or WIN_WIDTH) * scale
+  local bagW = posDim(f:GetWidth(), WIN_WIDTH) * scale
   local suiteFrame = nil
   local fallbackSuiteW = 620
   if compKind == "padbank" and isBlizzFrameShown(_G.PadBankPanel) then
@@ -916,7 +919,7 @@ function Panel:ApplyPosition()
       local cr = suiteFrame:GetRight()
       if type(cr) == "number" then compRightPx = cr * cScale end
     end
-    local compW = ((type(suiteFrame.GetWidth) == "function" and suiteFrame:GetWidth()) or fallbackSuiteW) * cScale
+    local compW = posDim(type(suiteFrame.GetWidth) == "function" and suiteFrame:GetWidth(), fallbackSuiteW) * cScale
     local gap = math.floor(52 * scale)
     if not compRightPx then
       local startX = math.max(math.floor(48 * cScale), math.floor((screenW - (compW + gap + bagW)) / 2))
@@ -1159,6 +1162,10 @@ local function positionCursorBadge(badge)
   local cx, cy = GetCursorPosition()
   local scale = (UIParent and type(UIParent.GetEffectiveScale) == "function" and UIParent:GetEffectiveScale()) or 1
   if scale <= 0 then scale = 1 end
+  if badge._lastCx == cx and badge._lastCy == cy and badge._lastScale == scale then return end
+  badge._lastCx = cx
+  badge._lastCy = cy
+  badge._lastScale = scale
   badge:ClearAllPoints()
   badge:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", (cx / scale) + 14, (cy / scale) - 14)
 end
@@ -1216,16 +1223,28 @@ function Panel:SetActionCursor(action, ownerSlot)
   end
   positionCursorBadge(badge)
   if not badge:IsShown() then
+    badge._padCheckAcc = 0
     badge:Show()
-    badge:SetScript("OnUpdate", function(selfB)
+    badge:SetScript("OnUpdate", function(selfB, elapsed)
       local slot = Panel._hoveredSlot
       if not Panel.frame or not Panel.frame:IsShown() or Panel.activeTab ~= "bags"
           or (Panel.itemMenu and Panel.itemMenu:IsShown()) or isCursorBusy()
-          or ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive()
+          or Panel._lastPadMode == true
           or (slot and (not slot:IsVisible() or (type(slot.IsMouseOver) == "function" and not slot:IsMouseOver()))) then
         Panel._hoveredSlot = nil
         Panel:SetActionCursor(nil)
         return
+      end
+      local acc = (selfB._padCheckAcc or 0) + (tonumber(elapsed) or 0.016)
+      if acc >= 0.2 then
+        selfB._padCheckAcc = 0
+        if ns.Compat.IsGamepadMode() or ns.Compat.ConsolePortActive() then
+          Panel._hoveredSlot = nil
+          Panel:SetActionCursor(nil)
+          return
+        end
+      else
+        selfB._padCheckAcc = acc
       end
       positionCursorBadge(selfB)
     end)
@@ -1265,6 +1284,8 @@ local function registerSpecialFrame(name)
   table.insert(_G.UISpecialFrames, name)
 end
 
+local DRAWER_W = 256
+
 function Panel:BuildItemMenu(host)
   local catcher = CreateFrame("Button", nil, UIParent)
   catcher:SetAllPoints(UIParent)
@@ -1280,8 +1301,9 @@ function Panel:BuildItemMenu(host)
   if type(pop.SetFixedFrameStrata) == "function" then pcall(pop.SetFixedFrameStrata, pop, true) end
   pop:SetFrameStrata("DIALOG")
   pop:SetFrameLevel(20)
-  pop:SetSize(244, 214)
-  pop:SetPoint("CENTER", host, "CENTER", 0, 10)
+  pop:SetSize(DRAWER_W, 240)
+  pop:SetPoint("TOPLEFT", host, "TOPRIGHT", 6, -24)
+  pop:SetClampedToScreen(true)
   pop:EnableMouse(true)
   if type(pop.SetBackdrop) == "function" then
     pop:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
@@ -1299,26 +1321,44 @@ function Panel:BuildItemMenu(host)
   pop:Hide()
   pop.catcher = catcher
 
+  pop.iconFrame = makeSlotFrame(pop, 34)
+  pop.iconFrame:SetPoint("TOPLEFT", 10, -10)
+
+  local closeBtn = ns.Compat.CreateCloseButton(pop, 22, function() Panel:CloseItemMenu() end)
+  closeBtn:SetPoint("TOPRIGHT", -3, -3)
+  closeBtn.pbSkipPad = true
+  closeBtn.pbPadFocus = false
+  pop.closeBtn = closeBtn
+
   pop.title = setShadow(ns.Fonts:String(pop, "OVERLAY", "NormalSmall"))
-  pop.title:SetPoint("TOPLEFT", 9, -8)
-  pop.title:SetPoint("RIGHT", -30, 0)
+  pop.title:SetPoint("TOPLEFT", pop.iconFrame, "TOPRIGHT", 8, -1)
+  pop.title:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
   pop.title:SetJustifyH("LEFT")
   pop.title:SetMaxLines(1)
   pop.title:SetWordWrap(false)
   pop.title:SetTextColor(unpack(COLOR.gold))
 
-  local closeBtn = ns.Compat.CreateCloseButton(pop, 22, function() Panel:CloseItemMenu() end)
-  closeBtn:SetPoint("TOPRIGHT", -2, -2)
-  closeBtn.pbSkipPad = true
-  closeBtn.pbPadFocus = false
+  pop.meta = setShadow(ns.Fonts:String(pop, "OVERLAY", "DisableSmall"))
+  pop.meta:SetPoint("BOTTOMLEFT", pop.iconFrame, "BOTTOMRIGHT", 8, 1)
+  pop.meta:SetPoint("RIGHT", pop, "RIGHT", -10, 0)
+  pop.meta:SetJustifyH("LEFT")
+  pop.meta:SetMaxLines(1)
+  pop.meta:SetWordWrap(false)
+  pop.meta:SetTextColor(unpack(COLOR.muted))
+
+  pop.rule = pop:CreateTexture(nil, "ARTWORK")
+  pop.rule:SetHeight(1)
+  pop.rule:SetPoint("TOPLEFT", 10, -50)
+  pop.rule:SetPoint("TOPRIGHT", -10, -50)
+  pop.rule:SetColorTexture(unpack(COLOR.barBd))
 
   pop.btns = {}
   local function makeMenuBtn(idx)
     local okB, b = pcall(CreateFrame, "Button", nil, pop, "BackdropTemplate")
     if not okB or type(b) ~= "table" then b = CreateFrame("Button", nil, pop) end
-    b:SetHeight(24)
-    b:SetPoint("TOPLEFT", 8, -30 - (idx - 1) * 28)
-    b:SetPoint("TOPRIGHT", -8, -30 - (idx - 1) * 28)
+    b:SetHeight(25)
+    b:SetPoint("TOPLEFT", 10, -58 - (idx - 1) * 29)
+    b:SetPoint("TOPRIGHT", -10, -58 - (idx - 1) * 29)
     if type(b.SetBackdrop) == "function" then
       b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
       b:SetBackdropColor(unpack(COLOR.rowBg))
@@ -1328,8 +1368,8 @@ function Panel:BuildItemMenu(host)
       end
     end
     b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
-    b.label:SetPoint("LEFT", 8, 0)
-    b.label:SetPoint("RIGHT", -8, 0)
+    b.label:SetPoint("LEFT", 10, 0)
+    b.label:SetPoint("RIGHT", -10, 0)
     b.label:SetJustifyH("LEFT")
     b.label:SetTextColor(unpack(COLOR.cream))
     b.pbShowArrow = true
@@ -1351,7 +1391,15 @@ function Panel:BuildItemMenu(host)
     return b
   end
 
-  for i = 1, 7 do pop.btns[i] = makeMenuBtn(i) end
+  for i = 1, 8 do pop.btns[i] = makeMenuBtn(i) end
+
+  pop.hint = setShadow(ns.Fonts:String(pop, "OVERLAY", "DisableSmall"))
+  pop.hint:SetPoint("BOTTOMLEFT", 10, 8)
+  pop.hint:SetPoint("BOTTOMRIGHT", -10, 8)
+  pop.hint:SetJustifyH("CENTER")
+  pop.hint:SetTextColor(unpack(COLOR.muted))
+  pop.hint:Hide()
+
   self.itemMenu = pop
   return pop
 end
@@ -1363,7 +1411,39 @@ function Panel:OpenItemMenu(rec, anchorNode)
   local pop = self.itemMenu
   self.menuAnchorNode = anchorNode
   pop.rec = rec
-  pop.title:SetText(ns.Compat.IconMarkup(rec.icon, 14) .. " " .. tostring(rec.name or ""))
+
+  if pop.iconFrame then
+    pop.iconFrame.icon:SetTexture(rec.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    pop.iconFrame.icon:SetAlpha(1)
+    pop.iconFrame.icon:Show()
+    pop.iconFrame.count:SetText((rec.count or 1) > 1 and tostring(rec.count) or "")
+    if type(pop.iconFrame.SetBackdropBorderColor) == "function" then
+      pop.iconFrame:SetBackdropBorderColor(qualityBorder(rec.quality))
+    end
+  end
+
+  local qr, qg, qb = ns.Compat.GetItemQualityColor(rec.quality)
+  pop.title:SetText(tostring(rec.name or ""))
+  pop.title:SetTextColor(qr or 1, qg or 1, qb or 1)
+
+  local metaParts = {}
+  if rec.ilvl and rec.ilvl > 1 then
+    metaParts[#metaParts + 1] = "iLvl " .. tostring(rec.ilvl)
+  end
+  local bind = ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType)
+  if bind == "warbound" then
+    metaParts[#metaParts + 1] = "|cff44ccff" .. ns.L("bindWarbound") .. "|r"
+  elseif bind == "soulbound" then
+    metaParts[#metaParts + 1] = "|cffc8bca6" .. ns.L("bindSoulbound") .. "|r"
+  elseif bind == "boe" then
+    metaParts[#metaParts + 1] = "|cff5ceb6b" .. ns.L("bindBoE") .. "|r"
+  end
+  if rec.itemSubType and rec.itemSubType ~= "" then
+    metaParts[#metaParts + 1] = rec.itemSubType
+  elseif rec.itemType and rec.itemType ~= "" then
+    metaParts[#metaParts + 1] = rec.itemType
+  end
+  pop.meta:SetText(#metaParts > 0 and table.concat(metaParts, " · ") or string.format("%s #%d", rec.bagName or "", rec.slot or 0))
 
   local actions = {}
   actions[#actions + 1] = {
@@ -1390,6 +1470,21 @@ function Panel:OpenItemMenu(rec, anchorNode)
       text = "|cffffd200" .. ns.L(lblKey) .. "|r",
       run = function()
         ns.Engine:ContextTransfer(rec.bag, rec.slot)
+        Panel:CloseItemMenu()
+        Panel:RequestRefresh()
+      end,
+    }
+  elseif ns.Compat.IsEquippableItem and ns.Compat.IsEquippableItem(rec) and type(AutoEquipCursorItem) == "function" then
+    actions[#actions + 1] = {
+      text = "|cffffd200" .. ns.L("actEquip") .. "|r",
+      run = function()
+        if not ns.Compat.InCombat() then
+          ns.Compat.PickupBagItem(rec.bag, rec.slot)
+          if type(CursorHasItem) == "function" and CursorHasItem() then
+            pcall(AutoEquipCursorItem)
+          end
+          ns.Compat.PlaySound("click")
+        end
         Panel:CloseItemMenu()
         Panel:RequestRefresh()
       end,
@@ -1487,7 +1582,7 @@ function Panel:OpenItemMenu(rec, anchorNode)
           if Panel.deleteArmedKey == delKey and GetTime() >= (Panel.deleteArmedUntil or 0) then
             Panel.deleteArmedKey = nil
             Panel.deleteArmedUntil = 0
-            if Panel.itemMenu and Panel.itemMenu:IsShown() and Panel.itemMenu.pbRec == rec then
+            if Panel.itemMenu and Panel.itemMenu:IsShown() and Panel.itemMenu.rec == rec then
               Panel:OpenItemMenu(rec, anchorNode)
             end
           end
@@ -1515,7 +1610,35 @@ function Panel:OpenItemMenu(rec, anchorNode)
     end
   end
 
-  pop:SetHeight(36 + #actions * 28)
+  local showHint = ns.Compat.ShouldShowGamepadHints()
+  if pop.hint then
+    if showHint then
+      local G = ns.Compat.KeyGlyph
+      pop.hint:SetText(ns.L("hintMenu", G("PAD1", 15), G("PAD2", 15)))
+      pop.hint:Show()
+    else
+      pop.hint:Hide()
+    end
+  end
+
+  local footerPad = showHint and 26 or 8
+  pop:SetSize(DRAWER_W, 58 + #actions * 29 + footerPad)
+
+  pop:ClearAllPoints()
+  local host = self.frame
+  if host then
+    local scale = (type(host.GetEffectiveScale) == "function" and host:GetEffectiveScale())
+      or (type(host.GetScale) == "function" and host:GetScale()) or 1
+    if scale <= 0 then scale = 1 end
+    local screenW = (type(UIParent) == "table" and type(UIParent.GetWidth) == "function" and UIParent:GetWidth()) or 1366
+    local hostRight = (type(host.GetRight) == "function" and host:GetRight()) or nil
+    if hostRight and ((hostRight * scale) + ((DRAWER_W + 10) * scale) <= (screenW - 4)) then
+      pop:SetPoint("TOPLEFT", host, "TOPRIGHT", 6, -24)
+    else
+      pop:SetPoint("TOPRIGHT", host, "TOPRIGHT", -10, -32)
+    end
+  end
+
   if pop.catcher then
     pop.catcher:SetFrameStrata("HIGH")
     pop.catcher:SetFrameLevel(10)
@@ -1559,43 +1682,24 @@ local function buildBagsHero(heroPane, topBar)
   Panel.bagsUI = ui
   local barHost = topBar or heroPane
 
-  -- Full-width Search Box inside topBar beside portrait
+  -- TopBar compact single-row 24px icon toolbar: Search Box (flex) | [R-Stick] 6 Category Pills | Sort, Stack, Junk, Group
   local searchBox, searchEdit = makeSearchBox(barHost, ns.L("searchPlaceholder"), function(txt)
     Panel.searchText = txt
+    if ns.Compat.InCombat() then Panel._pendingCombatRefresh = true end
     Panel:Refresh()
   end)
   searchBox:SetHeight(24)
   searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", 4, -3)
-  searchBox:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -4, -3)
   ui.searchBox = searchBox
   ui.searchEdit = searchEdit
 
-  -- Right-hand labeled Filters & Actions sidebar inside bagsHero (above footer)
-  local sideBar = CreateFrame("Frame", nil, heroPane)
-  sideBar:SetWidth(SIDE_BAR_W)
-  sideBar:SetPoint("TOPRIGHT", heroPane, "TOPRIGHT", 0, -2)
-  sideBar:SetPoint("BOTTOMRIGHT", heroPane, "BOTTOMRIGHT", 0, 52)
-  ui.sideBar = sideBar
-
-  local sideDiv = sideBar:CreateTexture(nil, "ARTWORK")
-  sideDiv:SetWidth(1)
-  sideDiv:SetPoint("TOPLEFT", sideBar, "TOPLEFT", -math.floor(SIDE_BAR_GAP / 2), 0)
-  sideDiv:SetPoint("BOTTOMLEFT", sideBar, "BOTTOMLEFT", -math.floor(SIDE_BAR_GAP / 2), 2)
-  sideDiv:SetColorTexture(unpack(COLOR.inkRule))
-  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(sideDiv) end
-  ui.sideDivider = sideDiv
-
-  ui.filterHead = makeSection(sideBar, ns.L("secFilters"))
-  ui.filterHead:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, 0)
-  ui.filterHead:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, 0)
-
-  ui.ltGlyph = setShadow(ns.Fonts:String(sideBar, "OVERLAY", "HighlightSmall"))
+  ui.ltGlyph = setShadow(ns.Fonts:String(barHost, "OVERLAY", "HighlightSmall"))
   ui.ltGlyph:Hide()
 
-  local function makeSideButton(parent, height, iconPath, onClick)
+  local function makeToolbarIconBtn(parent, width, height, iconPath, onClick)
     local okB, b = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
     if not okB or type(b) ~= "table" then b = CreateFrame("Button", nil, parent) end
-    b:SetSize(SIDE_BAR_W - 4, height)
+    b:SetSize(width, height)
     b.pbBaseBg = COLOR.rowBg
     b.pbBaseBd = COLOR.rowBd
     if type(b.SetBackdrop) == "function" then
@@ -1607,30 +1711,22 @@ local function buildBagsHero(heroPane, topBar)
       end
     end
     b.activeBar = b:CreateTexture(nil, "OVERLAY")
-    b.activeBar:SetWidth(3)
-    b.activeBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -2)
-    b.activeBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 2)
+    b.activeBar:SetHeight(2)
+    b.activeBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 1)
+    b.activeBar:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 1)
     b.activeBar:SetColorTexture(1.0, 0.86, 0.28, 1.0)
     b.activeBar:Hide()
 
     b.icon = b:CreateTexture(nil, "ARTWORK")
     b.icon:SetSize(16, 16)
-    b.icon:SetPoint("LEFT", b, "LEFT", 7, 0)
+    b.icon:SetPoint("CENTER", 0, 1)
     b.icon:SetTexture(iconPath)
     b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
-    b.badge = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
-    b.badge:SetPoint("RIGHT", b, "RIGHT", -6, 0)
+    b.badge = setShadow(ns.Fonts:String(b, "OVERLAY", "DisableSmall"))
+    b.badge:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 3)
     b.badge:SetJustifyH("RIGHT")
     b.badge:Hide()
-
-    b.label = setShadow(ns.Fonts:String(b, "OVERLAY", "HighlightSmall"))
-    b.label:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
-    b.label:SetPoint("RIGHT", b, "RIGHT", -6, 0)
-    b.label:SetJustifyH("LEFT")
-    b.label:SetMaxLines(1)
-    b.label:SetWordWrap(false)
-    b.label:SetTextColor(unpack(COLOR.cream))
 
     b:SetScript("OnClick", function(selfBtn, mouseBtn)
       if selfBtn.pbDisabled then return end
@@ -1649,7 +1745,7 @@ local function buildBagsHero(heroPane, topBar)
         Panel.hoverTip = tip
         Panel:UpdateTrayText()
         if GameTooltip and not ns.Compat.IsGamepadMode() then
-          GameTooltip:SetOwner(selfBtn, "ANCHOR_LEFT")
+          GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
           GameTooltip:SetText(tip, 1, 0.85, 0.30, 1, true)
           GameTooltip:Show()
         end
@@ -1672,63 +1768,111 @@ local function buildBagsHero(heroPane, topBar)
 
   ui.catBtns = {}
   for i, c in ipairs(CATEGORIES) do
-    local b = makeSideButton(sideBar, 24, c.icon, function(selfBtn)
+    local b = makeToolbarIconBtn(barHost, 30, 24, c.icon, function(selfBtn)
       Panel.filterCat = selfBtn.pbCatKey
       Panel.toolbarFocusIdx = i
       ns.Compat.PlaySound("click")
+      if ns.Compat.InCombat() then Panel._pendingCombatRefresh = true end
       Panel:Refresh()
     end)
     b.pbCatKey = c.key
     b.pbLabelKey = c.labelKey
-    b.label:SetText(ns.L(c.labelKey))
-    b:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -(19 + (i - 1) * 27))
-    b:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -(19 + (i - 1) * 27))
     ui.catBtns[i] = b
   end
 
-  ui.actionHead = makeSection(sideBar, ns.L("secActions"))
-  ui.actionHead:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -188)
-  ui.actionHead:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -188)
+  ui.utilSort = makeToolbarIconBtn(barHost, 28, 24, "Interface\\Icons\\INV_Misc_Bag_10_Blue", function()
+    ns.Engine:StartSort()
+  end)
 
-  ui.utilGroup = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Note_06", function()
+  ui.utilStack = makeToolbarIconBtn(barHost, 28, 24, "Interface\\Icons\\INV_Box_02", function()
+    ns.Engine:StartCombine()
+  end)
+
+  ui.utilJunk = makeToolbarIconBtn(barHost, 28, 24, "Interface\\Icons\\INV_Misc_Coin_02", function()
+    ns.Engine:SellJunk(false)
+  end)
+
+  ui.utilGroup = makeToolbarIconBtn(barHost, 28, 24, "Interface\\Icons\\INV_Misc_Note_06", function()
     ns.Set("groupByCategory", not (ns.db and ns.db.groupByCategory == true))
     ns.Compat.PlaySound("click")
   end)
-  ui.utilGroup:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -207)
-  ui.utilGroup:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -207)
 
-  ui.utilSort = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Bag_10_Blue", function()
-    ns.Engine:StartSort()
+  -- Full-width scrollable grid viewport inside heroPane (clips cleanly above footer;
+  -- works even in combat via ScrollFrame:SetVerticalScroll without touching secure slots!)
+  local gridScroll = CreateFrame("ScrollFrame", nil, heroPane)
+  gridScroll:SetPoint("TOPLEFT", heroPane, "TOPLEFT", 0, -2)
+  gridScroll:SetPoint("BOTTOMRIGHT", heroPane, "BOTTOMRIGHT", 0, 52)
+  gridScroll:EnableMouseWheel(true)
+  gridScroll:SetScript("OnMouseWheel", function(_, delta)
+    local step = Panel._gridScrollStep or 38
+    local cur = gridScroll:GetVerticalScroll() or 0
+    Panel:SetGridScroll(cur - (delta or 0) * step)
   end)
-  ui.utilSort:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -237)
-  ui.utilSort:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -237)
+  ui.gridScroll = gridScroll
 
-  ui.utilJunk = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Misc_Coin_02", function()
-    ns.Engine:SellJunk(false)
-  end)
-  ui.utilJunk:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -267)
-  ui.utilJunk:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -267)
+  local gridContent = CreateFrame("Frame", nil, gridScroll)
+  gridContent:SetSize(1, 1)
+  gridScroll:SetScrollChild(gridContent)
+  ui.gridContent = gridContent
 
-  ui.utilStack = makeSideButton(sideBar, 26, "Interface\\Icons\\INV_Box_02", function()
-    ns.Engine:StartCombine()
-  end)
-  ui.utilStack:SetPoint("TOPLEFT", sideBar, "TOPLEFT", 2, -297)
-  ui.utilStack:SetPoint("TOPRIGHT", sideBar, "TOPRIGHT", -2, -297)
+  local sbTrack = CreateFrame("Frame", nil, heroPane)
+  sbTrack:SetWidth(4)
+  sbTrack:SetPoint("TOPRIGHT", gridScroll, "TOPRIGHT", -1, -2)
+  sbTrack:SetPoint("BOTTOMRIGHT", gridScroll, "BOTTOMRIGHT", -1, 2)
+  sbTrack:EnableMouse(false)
+  sbTrack.bg = sbTrack:CreateTexture(nil, "BACKGROUND")
+  sbTrack.bg:SetAllPoints()
+  sbTrack.bg:SetColorTexture(0, 0, 0, 0.25)
+  sbTrack.thumb = sbTrack:CreateTexture(nil, "ARTWORK")
+  sbTrack.thumb:SetWidth(4)
+  sbTrack.thumb:SetPoint("TOP", sbTrack, "TOP", 0, 0)
+  sbTrack.thumb:SetHeight(24)
+  sbTrack.thumb:SetColorTexture(0.88, 0.70, 0.28, 0.85)
+  sbTrack:Hide()
+  ui.gridScrollTrack = sbTrack
 
-  -- Reusable section headers for grouped "All" category view (non-focusable)
+  -- Reusable collapsible, gamepad-focusable section headers for grouped "All" category view
   ui.groupHeaders = {}
   for i = 1, 8 do
-    local h = CreateFrame("Frame", nil, heroPane)
+    local h = CreateFrame("Button", nil, gridContent)
     h:SetHeight(16)
-    h.pbSkipPad = true
+    h.pbGroupHeader = true
+    h.pbShowArrow = true
+    h.hl = h:CreateTexture(nil, "HIGHLIGHT")
+    h.hl:SetPoint("TOPLEFT", 0, 0)
+    h.hl:SetPoint("BOTTOMRIGHT", 0, 1)
+    h.hl:SetColorTexture(1.0, 0.85, 0.30, 0.14)
+    h.arrow = h:CreateTexture(nil, "ARTWORK")
+    h.arrow:SetSize(14, 14)
+    h.arrow:SetPoint("LEFT", 1, 0)
+    h.arrow:SetTexture("Interface\\Buttons\\UI-MinusButton-Up")
     h.label = ns.Fonts:Ink(h, "OVERLAY", "NormalSmall")
-    h.label:SetPoint("LEFT", 1, 0)
+    h.label:SetPoint("LEFT", h.arrow, "RIGHT", 4, 0)
+    h.label:SetPoint("RIGHT", h, "RIGHT", -4, 0)
+    h.label:SetJustifyH("LEFT")
     h.rule = h:CreateTexture(nil, "ARTWORK")
     h.rule:SetHeight(1)
     h.rule:SetPoint("BOTTOMLEFT", 0, 0)
     h.rule:SetPoint("BOTTOMRIGHT", 0, 0)
     h.rule:SetColorTexture(unpack(COLOR.inkRule))
     if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(h.rule) end
+    h:SetScript("OnClick", function(selfBtn)
+      if not selfBtn.pbGroupKey or not ns.db then return end
+      ns.db.collapsedGroups = ns.db.collapsedGroups or {}
+      if ns.db.collapsedGroups[selfBtn.pbGroupKey] then
+        ns.db.collapsedGroups[selfBtn.pbGroupKey] = nil
+      else
+        ns.db.collapsedGroups[selfBtn.pbGroupKey] = true
+      end
+      ns.Compat.PlaySound("click")
+      if ns.Compat.InCombat() then
+        Panel._pendingCombatRefresh = true
+      end
+      Panel:Refresh()
+    end)
+    h:HookScript("OnMouseDown", function()
+      if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
+    end)
     h:Hide()
     ui.groupHeaders[i] = h
   end
@@ -1743,12 +1887,12 @@ local function buildBagsHero(heroPane, topBar)
     bagID = tonumber(bagID) or 0
     local h = ui.bagHolders[bagID]
     if not h then
-      h = CreateFrame("Frame", nil, heroPane)
-      h:SetAllPoints(heroPane)
+      h = CreateFrame("Frame", nil, gridContent)
+      h:SetAllPoints(gridContent)
       local baseStrata = (Panel.frame and Panel.frame:GetFrameStrata()) or "MEDIUM"
-      local heroLvl = (heroPane:GetFrameLevel() or 12)
+      local contentLvl = (gridContent:GetFrameLevel() or 14)
       pcall(h.SetFrameStrata, h, baseStrata)
-      pcall(h.SetFrameLevel, h, heroLvl + 1)
+      pcall(h.SetFrameLevel, h, contentLvl + 1)
       if type(h.SetID) == "function" then h:SetID(bagID) end
       h:Show()
       ui.bagHolders[bagID] = h
@@ -1853,26 +1997,26 @@ local function buildBagsHero(heroPane, topBar)
     local btnName = "PadBagSlotButton" .. slotSeq
     local s = nil
     local nativeContainer = false
-    -- Create on heroPane first then SetParent(holder) once at preallocation: on WoW Forever 16001 /
+    -- Create on gridContent first then SetParent(holder) once at preallocation: on WoW Forever 16001 /
     -- Retail, ContainerFrameItemButtonTemplate initializes at a lower strata/level than DIALOG until
     -- explicitly reparented & synced to holder's DIALOG strata/level!
     if useItemButton then
-      local okIB, btn = pcall(CreateFrame, "ItemButton", btnName, heroPane, "ContainerFrameItemButtonTemplate")
+      local okIB, btn = pcall(CreateFrame, "ItemButton", btnName, gridContent, "ContainerFrameItemButtonTemplate")
       if okIB and type(btn) == "table" then
         s = btn
         nativeContainer = true
       end
     end
     if not s then
-      local okCB, btn = pcall(CreateFrame, "Button", btnName, heroPane, "ContainerFrameItemButtonTemplate")
+      local okCB, btn = pcall(CreateFrame, "Button", btnName, gridContent, "ContainerFrameItemButtonTemplate")
       if okCB and type(btn) == "table" then
         s = btn
         nativeContainer = true
       end
     end
     if not s then
-      local okFB, btn = pcall(CreateFrame, "Button", btnName, heroPane, "BackdropTemplate")
-      s = (okFB and type(btn) == "table") and btn or CreateFrame("Button", btnName, heroPane)
+      local okFB, btn = pcall(CreateFrame, "Button", btnName, gridContent, "BackdropTemplate")
+      s = (okFB and type(btn) == "table") and btn or CreateFrame("Button", btnName, gridContent)
     end
     if type(s.SetParent) == "function" then pcall(s.SetParent, s, holder) end
     if type(s.SetFixedFrameStrata) == "function" then pcall(s.SetFixedFrameStrata, s, false) end
@@ -2229,6 +2373,7 @@ local function buildBagsHero(heroPane, topBar)
         Panel.filterBagID = selfBtn.pbBagID
       end
       ns.Compat.PlaySound("click")
+      if ns.Compat.InCombat() then Panel._pendingCombatRefresh = true end
       Panel:Refresh()
     end)
     b:SetScript("OnEnter", function(selfBtn)
@@ -2344,7 +2489,7 @@ local function layoutFilterChecks(bar, checks, maxW)
   for _, chk in ipairs(checks) do
     if chk and chk:IsShown() then
       shownAny = true
-      local w = chk:GetWidth() or 60
+      local w = posDim(chk:GetWidth(), 60)
       if x > 0 and (x + w) > maxW then
         x = 0
         y = y + rowH
@@ -2359,6 +2504,71 @@ local function layoutFilterChecks(bar, checks, maxW)
   bar:SetHeight(math.max(1, h))
   bar:SetShown(shownAny)
   return h
+end
+
+local function makeRealmSlotButton(parent, size)
+  local okS, s = pcall(CreateFrame, "Button", nil, parent, "BackdropTemplate")
+  if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, parent) end
+  s:SetSize(size, size)
+  if type(s.SetBackdrop) == "function" then
+    s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
+    s:SetBackdropColor(unpack(COLOR.slotBg))
+    s:SetBackdropBorderColor(unpack(COLOR.slotBd))
+    if ns.Compat and ns.Compat.RegisterThemedBackdrop then
+      ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
+    end
+  end
+  s.icon = s:CreateTexture(nil, "ARTWORK")
+  s.icon:SetPoint("TOPLEFT", 2, -2)
+  s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+  s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
+  s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+  ns.Compat.AttachSourceBadges(s)
+  s:SetScript("OnClick", function(selfBtn)
+    if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
+      pcall(ChatEdit_InsertLink, selfBtn.pbLink)
+    end
+  end)
+  s:SetScript("OnEnter", function(selfBtn)
+    if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
+      GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+      if selfBtn.pbLink then
+        pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
+      elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
+        GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
+      end
+      ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
+      GameTooltip:Show()
+    end
+  end)
+  s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+  s.pbHover = attachSlotHover(s)
+  return s
+end
+
+local function populateRealmSlots(slots, list, startIdx, perPage, showBagBadge)
+  for i = 1, #slots do
+    local s = slots[i]
+    local it = (i <= perPage) and list[startIdx + i] or nil
+    if it then
+      s.pbLink = it.link
+      s.pbEntry = it
+      s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+      s.icon:Show()
+      s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
+      if type(s.SetBackdropBorderColor) == "function" then
+        s:SetBackdropBorderColor(qualityBorder(it.quality))
+      end
+      ns.Compat.ApplySourceBadges(s, it, showBagBadge)
+      s:Show()
+    else
+      s.pbLink = nil
+      s.pbEntry = nil
+      ns.Compat.ApplySourceBadges(s, nil)
+      s:Hide()
+    end
+  end
 end
 
 local function buildAltsPanes(leftPane, rightPane)
@@ -2431,13 +2641,7 @@ local function buildAltsPanes(leftPane, rightPane)
   ui.altView = altView
 
   altView.backBtn = makeWoWButton(altView, 92, 22, ns.L("btnBack"), function()
-    Panel.selectedAlt = nil
-    Panel.altUnifyChars = false
-    ns.Compat.PlaySound("click")
-    ns.Gamepad:ClearSelection()
-    Panel:LayoutPanes()
-    Panel:Refresh()
-    Panel:SelectInitialNode()
+    Panel:ExitAltView()
   end)
   altView.backBtn:SetPoint("TOPLEFT", 0, 0)
 
@@ -2470,6 +2674,10 @@ local function buildAltsPanes(leftPane, rightPane)
   end, "mail")
   altView.filterChecks = { altView.chkBanks, altView.chkMail }
 
+  altView.sourceLegend = ns.Compat.CreateSourceLegend(altFilterBar)
+  altView.sourceLegend:SetPoint("RIGHT", altFilterBar, "RIGHT", 0, 0)
+  altView.sourceLegend:Hide()
+
   altView.title = ns.Fonts:Ink(altView, "OVERLAY", "NormalSmall")
   altView.title:SetPoint("TOPLEFT", altFilterBar, "BOTTOMLEFT", 2, -2)
   altView.title:SetPoint("TOPRIGHT", altFilterBar, "BOTTOMRIGHT", -2, -2)
@@ -2479,44 +2687,7 @@ local function buildAltsPanes(leftPane, rightPane)
 
   altView.slots = {}
   for i = 1, 120 do -- dynamic responsive cached slots grid (full-width when no currencies!)
-    local okS, s = pcall(CreateFrame, "Button", nil, altView, "BackdropTemplate")
-    if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, altView) end
-    s:SetSize(44, 44)
-    if type(s.SetBackdrop) == "function" then
-      s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-      s:SetBackdropColor(unpack(COLOR.slotBg))
-      s:SetBackdropBorderColor(unpack(COLOR.slotBd))
-      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
-        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
-      end
-    end
-    s.icon = s:CreateTexture(nil, "ARTWORK")
-    s.icon:SetPoint("TOPLEFT", 2, -2)
-    s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-    s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
-    s.count:SetPoint("BOTTOMRIGHT", -3, 2)
-    ns.Compat.AttachSourceBadges(s)
-    s:SetScript("OnClick", function(selfBtn)
-      if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
-        pcall(ChatEdit_InsertLink, selfBtn.pbLink)
-      end
-    end)
-    s:SetScript("OnEnter", function(selfBtn)
-      if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
-        if selfBtn.pbLink then
-          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
-        elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
-          GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
-        end
-        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
-        GameTooltip:Show()
-      end
-    end)
-    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    s.pbHover = attachSlotHover(s)
-    altView.slots[i] = s
+    altView.slots[i] = makeRealmSlotButton(altView, 44)
   end
 
   local apager = CreateFrame("Frame", nil, altView)
@@ -2625,6 +2796,10 @@ local function buildSearchPanes(leftPane, rightPane)
   ui.head:SetPoint("TOPLEFT", 0, 0)
   ui.head:SetPoint("TOPRIGHT", 0, 0)
 
+  ui.sourceLegend = ns.Compat.CreateSourceLegend(ui.head)
+  ui.sourceLegend:SetPoint("RIGHT", ui.head, "RIGHT", 0, 2)
+  ui.sourceLegend:Hide()
+
   local sBox, sEdit = makeSearchBox(leftPane, ns.L("globalSearchPh"), function(txt)
     Panel.searchQuery = txt
     Panel.searchGridPage = 1
@@ -2671,44 +2846,7 @@ local function buildSearchPanes(leftPane, rightPane)
 
   ui.slots = {}
   for i = 1, 64 do
-    local okS, s = pcall(CreateFrame, "Button", nil, leftPane, "BackdropTemplate")
-    if not okS or type(s) ~= "table" then s = CreateFrame("Button", nil, leftPane) end
-    s:SetSize(40, 40)
-    if type(s.SetBackdrop) == "function" then
-      s:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 2 })
-      s:SetBackdropColor(unpack(COLOR.slotBg))
-      s:SetBackdropBorderColor(unpack(COLOR.slotBd))
-      if ns.Compat and ns.Compat.RegisterThemedBackdrop then
-        ns.Compat.RegisterThemedBackdrop(s, "slotBg", "slotBd", { onlyBg = true })
-      end
-    end
-    s.icon = s:CreateTexture(nil, "ARTWORK")
-    s.icon:SetPoint("TOPLEFT", 2, -2)
-    s.icon:SetPoint("BOTTOMRIGHT", -2, 2)
-    s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
-    s.count:SetPoint("BOTTOMRIGHT", -3, 2)
-    ns.Compat.AttachSourceBadges(s)
-    s:SetScript("OnClick", function(selfBtn)
-      if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
-        pcall(ChatEdit_InsertLink, selfBtn.pbLink)
-      end
-    end)
-    s:SetScript("OnEnter", function(selfBtn)
-      if GameTooltip and (selfBtn.pbLink or selfBtn.pbEntry) then
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
-        if selfBtn.pbLink then
-          pcall(GameTooltip.SetHyperlink, GameTooltip, selfBtn.pbLink)
-        elseif selfBtn.pbEntry and selfBtn.pbEntry.name then
-          GameTooltip:SetText(selfBtn.pbEntry.name, 1, 1, 1)
-        end
-        ns.Compat.AddSourceTooltipLines(GameTooltip, selfBtn.pbEntry)
-        GameTooltip:Show()
-      end
-    end)
-    s:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
-    s.pbHover = attachSlotHover(s)
-    ui.slots[i] = s
+    ui.slots[i] = makeRealmSlotButton(leftPane, 40)
   end
 
   local gpager = CreateFrame("Frame", nil, leftPane)
@@ -2795,13 +2933,147 @@ local function buildSearchPanes(leftPane, rightPane)
   rightPane.pager = spager
 end
 
+local function getMaxGridBounds(topBarH, footerH)
+  local uiH = (type(UIParent) == "table" and type(UIParent.GetHeight) == "function" and tonumber(UIParent:GetHeight()))
+    or (type(GetScreenHeight) == "function" and tonumber(GetScreenHeight())) or 768
+  local scale = math.max(0.75, math.min(1.35, (tonumber(ns.db and ns.db.panelScale) or 100) / 100))
+  local promptReserve = (ns.Compat and ns.Compat.ShouldShowGamepadHints and ns.Compat.ShouldShowGamepadHints()) and 52 or 16
+  local maxWinH = math.max(460, math.floor((uiH - promptReserve) / scale))
+  local maxGridH = math.min(520, math.max(260, maxWinH - (topBarH + footerH + 124)))
+  return maxWinH, maxGridH
+end
+
+function Panel:SetGridScroll(offset)
+  local ui = self.bagsUI
+  if not ui or not ui.gridScroll then return end
+  local maxScroll = self._gridMaxScroll or 0
+  local clamped = math.max(0, math.min(maxScroll, tonumber(offset) or 0))
+  ui.gridScroll:SetVerticalScroll(clamped)
+  local track = ui.gridScrollTrack
+  if track then
+    if maxScroll > 0 then
+      local viewH = math.max(1, self._gridViewH or posDim(ui.gridScroll:GetHeight(), 300))
+      local contentH = math.max(viewH + 1, self._gridContentH or viewH)
+      local trackH = math.max(24, posDim(track:GetHeight(), viewH) - 4)
+      local thumbH = math.max(18, math.floor(trackH * (viewH / contentH) + 0.5))
+      local travel = math.max(0, trackH - thumbH)
+      local yOff = math.floor((clamped / maxScroll) * travel + 0.5)
+      track.thumb:SetHeight(thumbH)
+      track.thumb:ClearAllPoints()
+      track.thumb:SetPoint("TOP", track, "TOP", 0, -yOff)
+      track:Show()
+    else
+      track:Hide()
+    end
+  end
+end
+
+function Panel:EnsureSlotVisible(slot)
+  local ui = self.bagsUI
+  if not (ui and ui.gridScroll and type(slot) == "table" and (slot.pbLiveSlot or slot.pbGroupHeader)) then return end
+  if (self._gridMaxScroll or 0) <= 0 then return end
+  local topY = slot._pbLayoutY
+  local h = slot._pbLayoutH
+  if not topY or not h then return end
+  local viewH = self._gridViewH or posDim(ui.gridScroll:GetHeight(), 300)
+  local cur = ui.gridScroll:GetVerticalScroll() or 0
+  local botY = topY + h
+  if topY < cur then
+    self:SetGridScroll(math.max(0, topY - 4))
+  elseif botY > (cur + viewH) then
+    self:SetGridScroll(botY - viewH + 4)
+  end
+end
+
+function Panel:LayoutBagsToolbar()
+  if not self.bagsHero or not self.bagsUI then return end
+  local ui = self.bagsUI
+  local barHost = self.topBar or self.bagsHero
+  local padX = (barHost == self.topBar) and 4 or 0
+  local padY = (barHost == self.topBar) and -3 or 0
+  local showPad = ns.Compat.ShouldShowGamepadHints()
+  local barW = (type(barHost.GetWidth) == "function" and barHost:GetWidth()) or ((self.stableWinW or WIN_WIDTH) - 68)
+  if barW <= 10 then barW = (self.stableWinW or WIN_WIDTH) - 68 end
+
+  local stackW = (ui.utilStack and ui.utilStack.badge and ui.utilStack.badge:IsShown()) and 38 or 28
+  local junkW = (ui.utilJunk and ui.utilJunk.badge and ui.utilJunk.badge:IsShown()) and 38 or 28
+  local rightBtns = {
+    { btn = ui.utilGroup, w = 28 },
+    { btn = ui.utilJunk,  w = junkW },
+    { btn = ui.utilStack, w = stackW },
+    { btn = ui.utilSort,  w = 28 },
+  }
+
+  local uGap = 3
+  local catGap = 2
+  local catW = 30
+  local rightTotalW = padX * 2 + 7
+  for idx, item in ipairs(rightBtns) do
+    rightTotalW = rightTotalW + item.w + (idx > 1 and uGap or 0)
+  end
+  local catsTotalW = #ui.catBtns * catW + math.max(0, #ui.catBtns - 1) * catGap
+  if (barW - rightTotalW - catsTotalW) < 120 then
+    catW = 28
+    catsTotalW = #ui.catBtns * catW + math.max(0, #ui.catBtns - 1) * catGap
+  end
+
+  local prevBtn = nil
+  for _, item in ipairs(rightBtns) do
+    local b = item.btn
+    if b then
+      b:ClearAllPoints()
+      b:SetSize(item.w, 24)
+      if not prevBtn then
+        b:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
+      else
+        b:SetPoint("RIGHT", prevBtn, "LEFT", -uGap, 0)
+      end
+      prevBtn = b
+    end
+  end
+
+  local catAnchor = prevBtn
+  for i = #ui.catBtns, 1, -1 do
+    local b = ui.catBtns[i]
+    b:ClearAllPoints()
+    b:SetSize(catW, 24)
+    if catAnchor then
+      b:SetPoint("RIGHT", catAnchor, "LEFT", (i == #ui.catBtns) and -7 or -catGap, 0)
+    else
+      b:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
+    end
+    catAnchor = b
+  end
+
+  local rightOffset = -5
+  if showPad and ui.ltGlyph and (barW - rightTotalW - catsTotalW - 24) >= 110 then
+    ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 16))
+    ui.ltGlyph:ClearAllPoints()
+    ui.ltGlyph:SetPoint("RIGHT", catAnchor, "LEFT", -4, 0)
+    ui.ltGlyph:Show()
+    local gw = math.max(18, math.ceil(ui.ltGlyph:GetStringWidth() or 18))
+    rightOffset = -(gw + 9)
+  elseif ui.ltGlyph then
+    ui.ltGlyph:Hide()
+  end
+
+  ui.searchBox:ClearAllPoints()
+  ui.searchBox:SetHeight(24)
+  ui.searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", padX, padY)
+  if catAnchor then
+    ui.searchBox:SetPoint("TOPRIGHT", catAnchor, "TOPLEFT", rightOffset, 0)
+  else
+    ui.searchBox:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
+  end
+end
+
 function Panel:ComputeStableSize(fullCapacity, groupedH)
-  local cols = math.max(8, math.min(16, tonumber(ns.db and ns.db.bagCols) or 12))
+  local cols = math.max(8, math.min(16, tonumber(ns.db and ns.db.bagCols) or 15))
   local slotSz = math.max(32, math.min(48, tonumber(ns.db and ns.db.slotSize) or 38))
   local gap = 4
   local topBarH = 2 -- toolbar now lives in self.topBar beside the portrait!
   local footerH = 52
-  local maxGridH = 520
+  local maxWinH, maxGridH = getMaxGridBounds(topBarH, footerH)
 
   local cap = tonumber(fullCapacity)
   if not cap or cap < 1 then
@@ -2826,15 +3098,16 @@ function Panel:ComputeStableSize(fullCapacity, groupedH)
   end
 
   local gridW = cols * slotSz + (cols - 1) * gap
-  local innerW = math.max(652, gridW + SIDE_BAR_GAP + SIDE_BAR_W + 8)
+  local innerW = math.max(652, gridW + 16)
   local innerH = math.max(388, topBarH + estH + footerH)
-  local winW = innerW + 36 -- min 688 px (slots + right labeled sidebar), constant across ALL tabs & filters!
-  local winH = innerH + 124 -- min 512 px, constant across ALL tabs & filters!
+  local winW = innerW + 36 -- min 688 px (WIN_WIDTH), full-width heroPane grid, constant across ALL tabs!
+  local winH = math.min(maxWinH, innerH + 124) -- clamped to viewport height, constant across ALL tabs!
   return winW, winH, cols, slotSz
 end
 
 function Panel:SyncSlotLayers()
   if not self.frame or not self.bagsHero or not self.bagsUI then return end
+  local inCombat = ns.Compat.InCombat()
   local baseStrata = self.frame:GetFrameStrata() or "MEDIUM"
   local nsLvl = (self.heroOuter and type(self.heroOuter.NineSlice) == "table" and type(self.heroOuter.NineSlice.GetFrameLevel) == "function")
     and (self.heroOuter.NineSlice:GetFrameLevel() or 12) or 0
@@ -2847,9 +3120,17 @@ function Panel:SyncSlotLayers()
   if (self.bagsHero:GetFrameLevel() or 0) ~= heroLvl then
     pcall(self.bagsHero.SetFrameLevel, self.bagsHero, heroLvl)
   end
-  local holderLvl = heroLvl + 1
-  local slotLvl = heroLvl + 2
-  local skinLvl = heroLvl + 3
+  local scrollLvl = heroLvl + 1
+  local contentLvl = heroLvl + 2
+  if self.bagsUI.gridScroll and (self.bagsUI.gridScroll:GetFrameLevel() or 0) ~= scrollLvl then
+    pcall(self.bagsUI.gridScroll.SetFrameLevel, self.bagsUI.gridScroll, scrollLvl)
+  end
+  if self.bagsUI.gridContent and (self.bagsUI.gridContent:GetFrameLevel() or 0) ~= contentLvl then
+    pcall(self.bagsUI.gridContent.SetFrameLevel, self.bagsUI.gridContent, contentLvl)
+  end
+  local holderLvl = heroLvl + 3
+  local slotLvl = heroLvl + 4
+  local skinLvl = heroLvl + 5
   for _, h in pairs(self.bagsUI.bagHolders or {}) do
     if type(h.GetFrameStrata) == "function" and h:GetFrameStrata() ~= baseStrata then
       pcall(h.SetFrameStrata, h, baseStrata)
@@ -2860,14 +3141,16 @@ function Panel:SyncSlotLayers()
     if not h:IsShown() then h:Show() end
   end
   for _, s in ipairs(self.bagsUI.slots or {}) do
-    if type(s.GetFrameStrata) == "function" and s:GetFrameStrata() ~= baseStrata then
-      pcall(s.SetFrameStrata, s, baseStrata)
-    end
-    if type(s.GetFrameLevel) == "function" and (s:GetFrameLevel() or 0) ~= slotLvl then
-      pcall(s.SetFrameLevel, s, slotLvl)
-    end
-    if type(s.SetScale) == "function" and (s:GetScale() or 1) ~= 1 then
-      pcall(s.SetScale, s, 1)
+    if not inCombat then
+      if type(s.GetFrameStrata) == "function" and s:GetFrameStrata() ~= baseStrata then
+        pcall(s.SetFrameStrata, s, baseStrata)
+      end
+      if type(s.GetFrameLevel) == "function" and (s:GetFrameLevel() or 0) ~= slotLvl then
+        pcall(s.SetFrameLevel, s, slotLvl)
+      end
+      if type(s.SetScale) == "function" and (s:GetScale() or 1) ~= 1 then
+        pcall(s.SetScale, s, 1)
+      end
     end
     local skin = s.pbSkin
     if skin then
@@ -2878,7 +3161,9 @@ function Panel:SyncSlotLayers()
         pcall(skin.SetFrameLevel, skin, skinLvl)
       end
       if not skin:IsShown() then skin:Show() end
-      skin:SetAlpha(1)
+      if not (inCombat and s.pbDimmed) then
+        skin:SetAlpha(1)
+      end
     end
     local hov = s.pbHover
     if hov then
@@ -2914,11 +3199,12 @@ end
 function Panel:LayoutPanes(displayEntries, groups)
   if not self.frame or not self.bagsHero or not self.bagsUI then return end
   local ui = self.bagsUI
+  local inCombat = ns.Compat.InCombat()
   local showPad = ns.Compat.ShouldShowGamepadHints()
   local gap = 4
   local topBarH = 2 -- toolbar now lives in self.topBar beside the portrait!
   local footerH = 52 -- 6 gap + 46 footer
-  local maxGridH = 520
+  local maxWinH, maxGridH = getMaxGridBounds(topBarH, footerH)
   local headerH = 18
   local groupGap = 6
 
@@ -2933,9 +3219,10 @@ function Panel:LayoutPanes(displayEntries, groups)
   end
 
   local useGroups = (type(groups) == "table" and #groups > 0)
-  local cols = math.max(8, math.min(16, tonumber(ns.db and ns.db.bagCols) or 12))
+  local cols = math.max(8, math.min(16, tonumber(ns.db and ns.db.bagCols) or 15))
   local slotSz = math.max(32, math.min(48, tonumber(ns.db and ns.db.slotSize) or 38))
   local isUnfilteredAll = (self.activeTab == "bags" and self.filterCat == "all" and not self.filterBagID and (self.searchText or "") == "")
+  local collapsedMap = (ns.db and type(ns.db.collapsedGroups) == "table") and ns.db.collapsedGroups or {}
 
   local measuredGroupH = nil
   if useGroups then
@@ -2962,16 +3249,17 @@ function Panel:LayoutPanes(displayEntries, groups)
   local sizeCap = showEmpty and fullCap or math.max(1, (tonumber(st.usedSlots) or 0) + (tonumber(st.reagentTotal) or 0) - (tonumber(st.reagentFree) or 0))
 
   -- Lock a single stable window size across ALL tabs (Bags/Alts/Settings) & ALL category filters!
-  local cfgSig = string.format("%d:%d:%d:%s:%s",
-    fullCap, tonumber(ns.db and ns.db.bagCols) or 12, tonumber(ns.db and ns.db.slotSize) or 38,
-    tostring(ns.db and ns.db.groupByCategory == true), tostring(showEmpty))
+  local cfgSig = string.format("%d:%d:%d:%s:%s:%d",
+    fullCap, tonumber(ns.db and ns.db.bagCols) or 15, tonumber(ns.db and ns.db.slotSize) or 38,
+    tostring(ns.db and ns.db.groupByCategory == true), tostring(showEmpty), maxWinH)
 
   if self.stableCfgSig ~= cfgSig or not self.stableWinW then
     local w, h, c, sz
     if isUnfilteredAll and measuredGroupH then
       local gW = cols * slotSz + (cols - 1) * gap
-      w = math.max(652, gW + SIDE_BAR_GAP + SIDE_BAR_W + 8) + 36
-      h = math.max(388, topBarH + measuredGroupH + footerH) + 124
+      w = math.max(652, gW + 16) + 36
+      local clampedGroupH = math.min(maxGridH, measuredGroupH)
+      h = math.min(maxWinH, math.max(388, topBarH + clampedGroupH + footerH) + 124)
       c, sz = cols, slotSz
     else
       w, h, c, sz = self:ComputeStableSize(sizeCap, nil)
@@ -2983,8 +3271,9 @@ function Panel:LayoutPanes(displayEntries, groups)
     self.stableSlotSz = sz
   elseif isUnfilteredAll and measuredGroupH then
     local gW = cols * slotSz + (cols - 1) * gap
-    local needW = math.max(652, gW + SIDE_BAR_GAP + SIDE_BAR_W + 8) + 36
-    local needH = math.max(512, topBarH + measuredGroupH + footerH + 124)
+    local needW = math.max(652, gW + 16) + 36
+    local clampedGroupH = math.min(maxGridH, measuredGroupH)
+    local needH = math.min(maxWinH, math.max(512, topBarH + clampedGroupH + footerH + 124))
     if needW > self.stableWinW then
       self.stableWinW = needW
     end
@@ -2996,7 +3285,7 @@ function Panel:LayoutPanes(displayEntries, groups)
   elseif isUnfilteredAll and not showEmpty and type(displayEntries) == "table" then
     local usedRows = math.max(4, math.ceil(math.max(1, #displayEntries) / cols))
     local usedH = usedRows * slotSz + (usedRows - 1) * gap
-    local needH = math.max(512, topBarH + usedH + footerH + 124)
+    local needH = math.min(maxWinH, math.max(512, topBarH + math.min(maxGridH, usedH) + footerH + 124))
     if needH > self.stableWinH then
       self.stableWinH = needH
     end
@@ -3015,98 +3304,141 @@ function Panel:LayoutPanes(displayEntries, groups)
   end
 
   if self.activeTab == "bags" then
-    -- Full-width Search Box inside self.topBar beside portrait
-    local barHost = self.topBar or self.bagsHero
-    local padX = (barHost == self.topBar) and 4 or 0
-    local padY = (barHost == self.topBar) and -3 or 0
-    ui.searchBox:ClearAllPoints()
-    ui.searchBox:SetHeight(24)
-    ui.searchBox:SetPoint("TOPLEFT", barHost, "TOPLEFT", padX, padY)
-    ui.searchBox:SetPoint("TOPRIGHT", barHost, "TOPRIGHT", -padX, padY)
+    self:LayoutBagsToolbar()
 
-    -- Right-side labeled Filters & Actions sidebar
-    if ui.sideBar then
-      ui.sideBar:ClearAllPoints()
-      ui.sideBar:SetWidth(SIDE_BAR_W)
-      ui.sideBar:SetPoint("TOPRIGHT", self.bagsHero, "TOPRIGHT", 0, -2)
-      ui.sideBar:SetPoint("BOTTOMRIGHT", self.bagsHero, "BOTTOMRIGHT", 0, footerH)
-      ui.sideBar:Show()
-    end
-    if showPad and ui.ltGlyph and ui.filterHead then
-      ui.ltGlyph:SetText(ns.Compat.KeyGlyph("PADRSTICK", 14))
-      ui.ltGlyph:ClearAllPoints()
-      ui.ltGlyph:SetPoint("RIGHT", ui.filterHead, "RIGHT", 0, 0)
-      ui.ltGlyph:Show()
-    elseif ui.ltGlyph then
-      ui.ltGlyph:Hide()
-    end
-
-    -- Position permanent per-(bag,slot) buttons cleanly (ZERO reparenting, ZERO holes!)
+    -- Position permanent per-(bag,slot) buttons cleanly (ZERO reparenting, ZERO holes, combat-safe!)
     if type(displayEntries) == "table" then
-      for _, s in ipairs(ui.allSlots or {}) do
-        s.pbRec = nil
-        s.pbHasItem = false
-        s.pbDimmed = true
-        s.pbPadFocus = false
-        s:Hide()
-        if type(s.pbActionBadge) == "table" then s.pbActionBadge:Hide() end
-        self:UpdateSlotOverlays(s, nil)
-      end
-      ui.slots = {}
-
-      local gridAreaW = math.max(gridW, innerW - SIDE_BAR_W - SIDE_BAR_GAP)
+      local gridAreaW = math.max(gridW, innerW - 8)
       local startX = math.max(0, math.floor((gridAreaW - gridW) / 2))
       local list = displayEntries
+      local anchorHost = ui.gridContent or self.bagsHero
+
+      self._layoutGen = (self._layoutGen or 0) + 1
+      local gen = self._layoutGen
+      local prevSlots = ui.slots or {}
+      local nextSlots = {}
+      local contentH = 1
+
+      local function placeSlot(s, x, y)
+        s._pbLayoutGen = gen
+        s._pbLayoutY = y
+        s._pbLayoutH = slotSz
+        if not inCombat then
+          if not s._pbShown or s._pbX ~= x or s._pbY ~= y or s._pbSz ~= slotSz then
+            s:ClearAllPoints()
+            s:SetSize(slotSz, slotSz)
+            s:SetPoint("TOPLEFT", anchorHost, "TOPLEFT", x, -y)
+            s:Show()
+            s._pbShown = true
+            s._pbX = x
+            s._pbY = y
+            s._pbSz = slotSz
+          end
+        elseif not s._pbShown or s._pbX ~= x or s._pbY ~= y or s._pbSz ~= slotSz then
+          self._pendingCombatRefresh = true
+        end
+        nextSlots[#nextSlots + 1] = s
+      end
 
       if useGroups then
-        local curY = topBarH
+        local curY = 0
         for gi, g in ipairs(groups) do
           if gi > 1 then curY = curY + groupGap end
+          local isCollapsed = (collapsedMap[g.key] == true)
           local hdr = ui.groupHeaders and ui.groupHeaders[gi]
           if hdr then
+            hdr.pbGroupKey = g.key
+            hdr._pbLayoutY = curY
+            hdr._pbLayoutH = 16
             hdr:ClearAllPoints()
             hdr:SetSize(gridW, 16)
-            hdr:SetPoint("TOPLEFT", self.bagsHero, "TOPLEFT", startX, -curY)
+            hdr:SetPoint("TOPLEFT", anchorHost, "TOPLEFT", startX, -curY)
+            if hdr.arrow then
+              hdr.arrow:SetTexture(isCollapsed
+                and "Interface\\Buttons\\UI-PlusButton-Up"
+                or "Interface\\Buttons\\UI-MinusButton-Up")
+            end
             local ico = g.icon and (ns.Compat.IconMarkup(g.icon, 13) .. " ") or ""
             hdr.label:SetText(string.format("%s%s (%d)", ico, ns.L(g.labelKey), #g.items))
             hdr:Show()
           end
           curY = curY + headerH
-          local gRows = math.max(1, math.ceil(#g.items / cols))
-          for itemIdx, rec in ipairs(g.items) do
-            local s = ui.getBagSlot and ui.getBagSlot(rec.bag, rec.slot) or nil
-            if s then
-              local col = (itemIdx - 1) % cols
-              local row = math.floor((itemIdx - 1) / cols)
-              s:ClearAllPoints()
-              s:SetSize(slotSz, slotSz)
-              s:SetPoint("TOPLEFT", self.bagsHero, "TOPLEFT", startX + col * (slotSz + gap), -(curY + row * (slotSz + gap)))
-              s:Show()
-              ui.slots[#ui.slots + 1] = s
+          if not isCollapsed then
+            local gRows = math.max(1, math.ceil(#g.items / cols))
+            for itemIdx, rec in ipairs(g.items) do
+              local s = ui.getBagSlot and ui.getBagSlot(rec.bag, rec.slot) or nil
+              if s then
+                local col = (itemIdx - 1) % cols
+                local row = math.floor((itemIdx - 1) / cols)
+                placeSlot(s, startX + col * (slotSz + gap), curY + row * (slotSz + gap))
+              end
             end
+            curY = curY + gRows * slotSz + (gRows - 1) * gap
           end
-          curY = curY + gRows * slotSz + (gRows - 1) * gap
         end
         for hi = #groups + 1, #(ui.groupHeaders or {}) do
           ui.groupHeaders[hi]:Hide()
         end
+        contentH = math.max(1, curY)
       else
         for hi = 1, #(ui.groupHeaders or {}) do
           ui.groupHeaders[hi]:Hide()
         end
+        local rows = math.max(1, math.ceil(math.max(1, #list) / cols))
         for idx, rec in ipairs(list) do
           local s = ui.getBagSlot and ui.getBagSlot(rec.bag, rec.slot) or nil
           if s then
             local col = (idx - 1) % cols
             local row = math.floor((idx - 1) / cols)
-            s:ClearAllPoints()
-            s:SetSize(slotSz, slotSz)
-            s:SetPoint("TOPLEFT", self.bagsHero, "TOPLEFT", startX + col * (slotSz + gap), -(topBarH + row * (slotSz + gap)))
-            s:Show()
-            ui.slots[#ui.slots + 1] = s
+            placeSlot(s, startX + col * (slotSz + gap), row * (slotSz + gap))
+          end
+        end
+        contentH = math.max(1, rows * slotSz + (rows - 1) * gap)
+      end
+
+      -- Only clear/hide previously visible slots that left the active grid
+      for _, s in ipairs(prevSlots) do
+        if s._pbLayoutGen ~= gen then
+          s.pbRec = nil
+          s.pbHasItem = false
+          s.pbDimmed = true
+          s.pbPadFocus = false
+          if type(s.pbActionBadge) == "table" then s.pbActionBadge:Hide() end
+          if s._pbHadOverlay then
+            self:UpdateSlotOverlays(s, nil)
+            s._pbHadOverlay = false
+          end
+          if not inCombat then
+            s:Hide()
+            s._pbShown = false
+            s._pbX = nil
+            s._pbY = nil
+            s._pbSz = nil
+          else
+            -- In combat, keep secure button visible/unmoved and fade its non-secure skin instead
+            self._pendingCombatRefresh = true
+            if s.pbIcon then s.pbIcon:Hide() end
+            if s.pbCount then s.pbCount:SetText("") end
+            if s.pbIlvl then s.pbIlvl:SetText("") end
+            if s.pbBadge then s.pbBadge:SetText("") end
+            if s.pbCooldown then s.pbCooldown:Hide() end
+            if s.pbSkin then s.pbSkin:SetAlpha(0.25) end
           end
         end
       end
+      ui.slots = inCombat and prevSlots or nextSlots
+
+      if ui.gridContent then
+        ui.gridContent:SetSize(math.max(1, gridAreaW), contentH)
+      end
+      local availGridH = math.max(1, winH - 124 - topBarH - footerH)
+      self._gridViewH = availGridH
+      self._gridContentH = contentH
+      self._gridMaxScroll = math.max(0, contentH - availGridH)
+      self._gridScrollStep = slotSz + gap
+      local curScroll = (ui.gridScroll and ui.gridScroll:GetVerticalScroll()) or 0
+      self:SetGridScroll(self._gridMaxScroll > 0 and curScroll or 0)
+
       self:SyncSlotLayers()
     end
   else
@@ -3136,7 +3468,9 @@ function Panel:LayoutPanes(displayEntries, groups)
       local lw = (curRightW > 0) and (winW - 20 - curRightW - 10 - 14) or (winW - 20 - 14)
       local fbH = 0
       if self.altsUI.altView.filterBar and self.altsUI.altView.filterChecks then
-        fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, lw)
+        local legW = (self.altsUI.altView.sourceLegend and self.altsUI.altView.sourceLegend:IsShown())
+          and (posDim(self.altsUI.altView.sourceLegend:GetWidth(), 120) + 8) or 0
+        fbH = layoutFilterChecks(self.altsUI.altView.filterBar, self.altsUI.altView.filterChecks, math.max(120, lw - legW))
       end
       local altSig = string.format("%d:%d:%d:%d", winW, winH, curRightW, fbH)
       if self._lastAltLayoutSig ~= altSig then
@@ -3543,6 +3877,8 @@ function Panel:Create()
   f:SetScript("OnHide", function()
     Panel._hoveredSlot = nil
     Panel:SetActionCursor(nil)
+    Panel.inspectedItem = nil
+    Panel._inspectorAction = nil
     f.pbPadActive = false
     Panel.companionFocus = false
     Panel.autoReasons = {}
@@ -3565,9 +3901,27 @@ function Panel:Create()
     end
   end)
 
+  f.pbOnNodeSelected = function(node)
+    Panel:EnsureSlotVisible(node)
+  end
+
   ns.Gamepad:Attach(f, function(_, key) return Panel:OnPadButton(key) end)
   self:ApplySettings()
   return f
+end
+
+function Panel:ExitAltView()
+  if not self.selectedAlt then return false end
+  self.selectedAlt = nil
+  self.altUnifyChars = false
+  ns.Compat.PlaySound("click")
+  if ns.Gamepad and ns.Gamepad.ClearSelection then ns.Gamepad:ClearSelection() end
+  self:LayoutPanes()
+  self:Refresh()
+  if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.companionFocus then
+    self:SelectInitialNode()
+  end
+  return true
 end
 
 ------------------------------------------------------------------------
@@ -3644,15 +3998,15 @@ end
 function Panel:StepToolbar(delta)
   if self.activeTab ~= "bags" or not self.bagsUI then return end
   local ui = self.bagsUI
-  -- Sequence: 1..#CATEGORIES (All..Junk) + Group, Sort, Sell Junk, Stack
+  -- Sequence matches left-to-right topBar order: 1..#CATEGORIES (All..Junk) + Sort, Stack, Junk, Group
   local seq = {}
   for i, c in ipairs(CATEGORIES) do
     seq[#seq + 1] = { kind = "cat", catKey = c.key, node = ui.catBtns[i] }
   end
-  seq[#seq + 1] = { kind = "act", node = ui.utilGroup }
   seq[#seq + 1] = { kind = "act", node = ui.utilSort }
-  seq[#seq + 1] = { kind = "act", node = ui.utilJunk }
   seq[#seq + 1] = { kind = "act", node = ui.utilStack }
+  seq[#seq + 1] = { kind = "act", node = ui.utilJunk }
+  seq[#seq + 1] = { kind = "act", node = ui.utilGroup }
 
   local cur = self.toolbarFocusIdx
   if not cur then
@@ -3668,12 +4022,23 @@ function Panel:StepToolbar(delta)
     cur = cur or 1
   end
 
-  local nextIdx = ((cur - 1 + delta) % #seq) + 1
+  local nextIdx = cur
+  local target = nil
+  for _ = 1, #seq do
+    nextIdx = ((nextIdx - 1 + delta) % #seq) + 1
+    local cand = seq[nextIdx]
+    if cand and cand.node and not cand.node.pbDisabled then
+      target = cand
+      break
+    end
+  end
+  if not target then return end
+
   self.toolbarFocusIdx = nextIdx
-  local target = seq[nextIdx]
   ns.Compat.PlaySound("click")
   if target.kind == "cat" then
     self.filterCat = target.catKey
+    if ns.Compat.InCombat() then self._pendingCombatRefresh = true end
     self:Refresh()
     if self.frame and ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() then
       local first = ui.slots and ui.slots[1]
@@ -3691,8 +4056,12 @@ end
 function Panel:PageStep(delta)
   if self.activeTab == "bags" then
     self:StepToolbar(delta)
-  elseif self.activeTab == "alts" and self.selectedAlt then
-    self.altPageNum = math.max(1, (self.altPageNum or 1) + delta)
+  elseif self.activeTab == "alts" then
+    if self.selectedAlt then
+      self.altPageNum = math.max(1, (self.altPageNum or 1) + delta)
+    else
+      self.charListPage = math.max(1, (self.charListPage or 1) + delta)
+    end
     ns.Compat.PlaySound("click")
     self:Refresh()
   elseif self.activeTab == "search" then
@@ -3700,6 +4069,75 @@ function Panel:PageStep(delta)
     ns.Compat.PlaySound("click")
     self:Refresh()
   end
+end
+
+function Panel:JumpPadZone()
+  if not (self.frame and self.frame:IsShown()) then return false end
+  if self.itemMenu and self.itemMenu:IsShown() then return true end
+  local sel = ns.Gamepad.selectedNode
+  local isDesc = ns.Gamepad.IsDescendantOf
+
+  if self.activeTab == "bags" and self.bagsUI then
+    local inTopBar = sel and self.topBar and type(isDesc) == "function" and isDesc(sel, self.topBar)
+    if inTopBar then
+      local target = nil
+      for _, s in ipairs(self.bagsUI.slots or {}) do
+        if s and s.pbPadFocus and s:IsVisible() then
+          target = s
+          break
+        end
+      end
+      if not target and self.bagsHero and type(isDesc) == "function" then
+        for _, n in ipairs(ns.Gamepad:CollectNodes(self.frame)) do
+          if isDesc(n, self.bagsHero) then
+            target = n
+            break
+          end
+        end
+      end
+      if target then
+        ns.Gamepad:SelectNode(self.frame, target)
+        ns.Compat.PlaySound("click")
+      end
+      return true
+    elseif self.topBar then
+      local target = nil
+      for _, b in ipairs(self.bagsUI.catBtns or {}) do
+        if b and b.pbCatKey == self.filterCat and not b.pbDisabled and b:IsVisible() then
+          target = b
+          break
+        end
+      end
+      if not target and type(isDesc) == "function" then
+        for _, n in ipairs(ns.Gamepad:CollectNodes(self.frame)) do
+          if isDesc(n, self.topBar) then
+            target = n
+            break
+          end
+        end
+      end
+      if target then
+        ns.Gamepad:SelectNode(self.frame, target)
+        ns.Compat.PlaySound("click")
+      end
+      return true
+    end
+  elseif self.activeTab == "alts" or self.activeTab == "search" or self.activeTab == "settings" then
+    if self.leftOuter and self.rightOuter and type(isDesc) == "function" then
+      local inRight = sel and isDesc(sel, self.rightOuter)
+      local targetPane = inRight and self.leftOuter or self.rightOuter
+      if targetPane and targetPane:IsVisible() then
+        for _, n in ipairs(ns.Gamepad:CollectNodes(self.frame)) do
+          if isDesc(n, targetPane) then
+            ns.Gamepad:SelectNode(self.frame, n)
+            ns.Compat.PlaySound("click")
+            return true
+          end
+        end
+      end
+    end
+  end
+  return true
 end
 
 function Panel:OnPadButton(key)
@@ -3713,10 +4151,20 @@ function Panel:OnPadButton(key)
       self:RequestRefresh()
     elseif ns.Engine:IsRunning() then
       ns.Engine:Stop(true)
-    elseif self.activeTab == "alts" and self.selectedAlt then
-      self.selectedAlt = nil
+    elseif self.activeTab == "bags" and ((self.searchText and self.searchText ~= "") or (self.filterCat and self.filterCat ~= "all") or self.filterBagID ~= nil) then
+      self.filterCat = "all"
+      self.filterBagID = nil
+      self.toolbarFocusIdx = 1
+      self.searchText = ""
+      if self.bagsUI and self.bagsUI.searchEdit and (self.bagsUI.searchEdit:GetText() or "") ~= "" then
+        self.bagsUI.searchEdit:SetText("")
+      else
+        if ns.Compat.InCombat() then self._pendingCombatRefresh = true end
+        self:Refresh()
+      end
       ns.Compat.PlaySound("click")
-      self:Refresh()
+    elseif self.activeTab == "alts" and self.selectedAlt then
+      self:ExitAltView()
     else
       self:Close()
     end
@@ -3742,12 +4190,23 @@ function Panel:OnPadButton(key)
       return true
     end
     return true
+  elseif key == "PADLSTICK" then
+    return self:JumpPadZone()
   elseif key == "PADRSTICKLEFT" then
     self:PageStep(-1)
     return true
   elseif key == "PADRSTICKRIGHT" then
     self:PageStep(1)
     return true
+  elseif key == "PADRSTICKUP" or key == "PADRSTICKDOWN" then
+    if self.activeTab == "bags" and self.bagsUI and self.bagsUI.gridScroll then
+      local cur = self.bagsUI.gridScroll:GetVerticalScroll() or 0
+      self:SetGridScroll(cur + (key == "PADRSTICKUP" and -64 or 64))
+      return true
+    elseif self.activeTab == "alts" or self.activeTab == "search" then
+      self:PageStep(key == "PADRSTICKUP" and -1 or 1)
+      return true
+    end
   elseif key == "PADRSTICK" then
     local now = GetTime()
     local compKind = self:GetCompanionInfo()
@@ -4156,6 +4615,44 @@ function Panel:RefreshCooldowns()
   end
 end
 
+function Panel:RefreshSlotLock(bag, slot)
+  if not (self.frame and self.frame:IsShown() and self.activeTab == "bags" and self.bagsUI) then return end
+  local ui = self.bagsUI
+  local function syncSlot(s)
+    if not s or not s.pbHasItem or not s.pbRec or s.pbBag == nil or s.pbSlot == nil then return end
+    local info = ns.Compat.GetBagItemInfo(s.pbBag, s.pbSlot)
+    local locked = (info and info.locked == true) or false
+    if s.pbRec.locked ~= locked then
+      s.pbRec.locked = locked
+      if s.pbIcon then
+        s.pbIcon:SetDesaturated(locked or (s.pbTintMono == true))
+        s.pbIcon:SetAlpha(locked and 0.55 or 1.0)
+      end
+    end
+  end
+  if bag ~= nil and slot ~= nil then
+    local map = ui.bagSlotMap and ui.bagSlotMap[tonumber(bag) or bag]
+    local s = map and map[tonumber(slot) or slot]
+    if s and s:IsShown() then syncSlot(s) end
+  else
+    for _, s in ipairs(ui.slots or {}) do
+      syncSlot(s)
+    end
+  end
+end
+
+function Panel:RefreshMoney(money)
+  if not (self.frame and self.frame:IsShown()) then return end
+  local cur = tonumber(money) or (type(GetMoney) == "function" and GetMoney()) or 0
+  if self.tray and self.tray.statsRight then
+    self.tray.statsRight:SetText(ns.Compat.FormatMoney(cur))
+    self.tray.statsRight:SetTextColor(unpack(COLOR.cream))
+  end
+  if self.activeTab == "alts" then
+    self:RequestRefresh()
+  end
+end
+
 function Panel:RefreshCursorUI()
   if not (self.frame and self.frame:IsShown()) then return end
   if self.activeTab == "bags" and self.bagsUI then
@@ -4242,8 +4739,9 @@ function Panel:Refresh()
     local ui = self.bagsUI
     ui.searchBox.placeholder:SetText(ns.L("searchPlaceholder"))
 
-    local function applySideBtnVisual(b, disabled, bg, bd, textColor, showActiveBar)
+    local function applyToolBtnVisual(b, disabled, bg, bd, showActiveBar)
       b.pbDisabled = (disabled == true)
+      b.pbDimmed = (disabled == true)
       if disabled then
         b.pbBaseBg = COLOR.rowBg
         b.pbBaseBd = COLOR.rowBd
@@ -4252,7 +4750,6 @@ function Panel:Refresh()
           b.icon:SetVertexColor(0.55, 0.55, 0.55, 0.72)
           b.icon:SetAlpha(0.72)
         end
-        if b.label then b.label:SetTextColor(0.54, 0.52, 0.48, 1) end
         if b.activeBar then b.activeBar:Hide() end
         b:SetAlpha(0.45)
       else
@@ -4261,9 +4758,8 @@ function Panel:Refresh()
         if b.icon then
           if type(b.icon.SetDesaturated) == "function" then b.icon:SetDesaturated(false) end
           b.icon:SetVertexColor(1, 1, 1, 1)
-          b.icon:SetAlpha(showActiveBar and 1.0 or 0.90)
+          b.icon:SetAlpha(showActiveBar and 1.0 or 0.92)
         end
-        if b.label then b.label:SetTextColor(unpack(textColor or COLOR.cream)) end
         if b.activeBar then b.activeBar:SetShown(showActiveBar == true) end
         b:SetAlpha(1.0)
       end
@@ -4273,20 +4769,36 @@ function Panel:Refresh()
       end
     end
 
-    -- Right-side labeled Category Filter buttons (greyed out when no items exist in that category)
-    if ui.filterHead and ui.filterHead.label then ui.filterHead.label:SetText(ns.L("secFilters")) end
-    if ui.actionHead and ui.actionHead.label then ui.actionHead.label:SetText(ns.L("secActions")) end
+    -- TopBar Category Filter icon pills with live count badges & active highlight bar
     local catCounts = (stats and stats.catCounts) or {}
     for _, b in ipairs(ui.catBtns) do
       local active = (self.filterCat == b.pbCatKey)
       local cnt = tonumber(catCounts[b.pbCatKey]) or 0
       local disabled = (cnt == 0) and (not active)
-      if b.label then b.label:SetText(ns.L(b.pbLabelKey)) end
-      applySideBtnVisual(b, disabled,
+      b.pbTip = string.format("%s (%d)", ns.L(b.pbLabelKey), cnt)
+      applyToolBtnVisual(b, disabled,
         active and COLOR.hotBg or COLOR.rowBg,
         active and COLOR.hotBd or COLOR.rowBd,
-        active and COLOR.gold or COLOR.cream,
         active)
+      if b.badge then
+        if cnt > 0 then
+          b.badge:SetText(tostring(cnt))
+          b.badge:SetTextColor(unpack(disabled and { 0.54, 0.52, 0.48, 1 } or (active and COLOR.gold or COLOR.cream)))
+          b.badge:ClearAllPoints()
+          b.badge:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 3)
+          b.badge:Show()
+          if b.icon then
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER", -3, 1)
+          end
+        else
+          b.badge:Hide()
+          if b.icon then
+            b.icon:ClearAllPoints()
+            b.icon:SetPoint("CENTER", 0, 1)
+          end
+        end
+      end
     end
 
     -- Dynamic Combat-Safe Permanent Slot Grid (ALL slots visible at once, optional Category Grouping in All view!)
@@ -4300,7 +4812,7 @@ function Panel:Refresh()
 
     for _, rec in ipairs(displayEntries) do
       local s = ui.getBagSlot and ui.getBagSlot(rec.bag, rec.slot) or nil
-      if s then
+      if s and s._pbLayoutGen == self._layoutGen then
         local skin = s.pbSkin or s
         s.pbRec = rec
         s.pbBag = rec.bag
@@ -4312,6 +4824,7 @@ function Panel:Refresh()
         if not rec.empty then
           s.pbIcon:SetTexture(rec.icon)
           local tintKind, tintR, tintG, tintB, tintMono = ns.Compat.GetBagItemIconTint(rec.bag, rec.slot, rec)
+          s.pbTintMono = (tintMono == true)
           if tintKind then
             s.pbIcon:SetDesaturated((rec.locked == true) or (tintMono == true))
             s.pbIcon:SetVertexColor(tintR, tintG, tintB, 1.0)
@@ -4351,7 +4864,10 @@ function Panel:Refresh()
               skin:SetBackdropBorderColor(qualityBorder(rec.quality))
             end
           end
+          self:UpdateSlotOverlays(s, rec)
+          s._pbHadOverlay = true
         else
+          s.pbTintMono = false
           s.pbIcon:SetVertexColor(1.0, 1.0, 1.0, 1.0)
           s.pbIcon:SetDesaturated(false)
           s.pbIcon:Hide()
@@ -4363,48 +4879,51 @@ function Panel:Refresh()
             skin:SetBackdropColor(unpack(COLOR.emptyBg))
             skin:SetBackdropBorderColor(unpack(COLOR.emptyBd))
           end
+          if s._pbHadOverlay then
+            self:UpdateSlotOverlays(s, nil)
+            s._pbHadOverlay = false
+          end
         end
+        if skin and skin ~= s then skin:SetAlpha(1.0) end
         s:SetAlpha(1.0)
-        self:UpdateSlotOverlays(s, (not rec.empty) and rec or nil)
       end
     end
 
-    -- Right-side labeled Utility Action buttons (greyed out whenever an action isn't currently usable/needed)
+    -- TopBar Utility Action icon buttons (greyed out whenever an action isn't currently usable/needed)
     local inCombat = ns.Compat.InCombat()
     local engBusy = ns.Engine:IsRunning()
     local groupedOn = (ns.db and ns.db.groupByCategory == true)
     local groupDisabled = (self.filterCat ~= "all") or ((stats.usedSlots or 0) == 0)
-    ui.utilGroup.label:SetText(ns.L("actGroupShort"))
-    applySideBtnVisual(ui.utilGroup, groupDisabled,
+    applyToolBtnVisual(ui.utilGroup, groupDisabled,
       groupedOn and COLOR.hotBg or COLOR.rowBg,
       groupedOn and COLOR.hotBd or COLOR.rowBd,
-      groupedOn and COLOR.gold or COLOR.cream,
       groupedOn and (not groupDisabled))
     ui.utilGroup.pbTip = ns.L("setGroupByCategory")
 
     local canSort = (not inCombat) and (not engBusy) and ns.Engine:NeedsSort()
-    ui.utilSort.label:SetText(ns.L("actSortShort"))
-    applySideBtnVisual(ui.utilSort, not canSort, COLOR.rowBg, COLOR.rowBd, COLOR.cream, false)
+    applyToolBtnVisual(ui.utilSort, not canSort, COLOR.rowBg, COLOR.rowBd, false)
     ui.utilSort.pbTip = ns.L("actSortBagsTip")
 
     local atVendor = (ctx == "merchant")
     local junkCount = stats.junkCount or 0
     local canSellJunk = atVendor and (junkCount > 0) and (not inCombat) and (not engBusy)
-    ui.utilJunk.label:SetText(ns.L("actSellJunkShort"))
-    applySideBtnVisual(ui.utilJunk, not canSellJunk,
+    applyToolBtnVisual(ui.utilJunk, not canSellJunk,
       canSellJunk and COLOR.hotBg or COLOR.rowBg,
       canSellJunk and COLOR.hotBd or COLOR.rowBd,
-      canSellJunk and COLOR.gold or COLOR.cream,
       false)
     if ui.utilJunk.badge then
       if junkCount > 0 then
         ui.utilJunk.badge:SetText(tostring(junkCount))
         ui.utilJunk.badge:SetTextColor(unpack(canSellJunk and COLOR.gold or { 0.54, 0.52, 0.48, 1 }))
+        ui.utilJunk.badge:ClearAllPoints()
+        ui.utilJunk.badge:SetPoint("RIGHT", ui.utilJunk, "RIGHT", -3, 0)
         ui.utilJunk.badge:Show()
-        ui.utilJunk.label:SetPoint("RIGHT", ui.utilJunk, "RIGHT", -24, 0)
+        ui.utilJunk.icon:ClearAllPoints()
+        ui.utilJunk.icon:SetPoint("LEFT", ui.utilJunk, "LEFT", 4, 0)
       else
         ui.utilJunk.badge:Hide()
-        ui.utilJunk.label:SetPoint("RIGHT", ui.utilJunk, "RIGHT", -6, 0)
+        ui.utilJunk.icon:ClearAllPoints()
+        ui.utilJunk.icon:SetPoint("CENTER", 0, 1)
       end
     end
     ui.utilJunk.pbTip = junkCount > 0
@@ -4413,13 +4932,27 @@ function Panel:Refresh()
 
     local stackable = stats.stackableCount or 0
     local canStack = (stackable > 0) and (not inCombat) and (not engBusy)
-    ui.utilStack.label:SetText(ns.L("actCombineShort"))
-    applySideBtnVisual(ui.utilStack, not canStack,
+    applyToolBtnVisual(ui.utilStack, not canStack,
       canStack and { 0.11, 0.24, 0.13, 0.96 } or COLOR.rowBg,
       canStack and COLOR.green or COLOR.rowBd,
-      canStack and COLOR.green or COLOR.cream,
       false)
+    if ui.utilStack.badge then
+      if stackable > 0 then
+        ui.utilStack.badge:SetText(tostring(stackable))
+        ui.utilStack.badge:SetTextColor(unpack(canStack and COLOR.green or { 0.54, 0.52, 0.48, 1 }))
+        ui.utilStack.badge:ClearAllPoints()
+        ui.utilStack.badge:SetPoint("RIGHT", ui.utilStack, "RIGHT", -3, 0)
+        ui.utilStack.badge:Show()
+        ui.utilStack.icon:ClearAllPoints()
+        ui.utilStack.icon:SetPoint("LEFT", ui.utilStack, "LEFT", 4, 0)
+      else
+        ui.utilStack.badge:Hide()
+        ui.utilStack.icon:ClearAllPoints()
+        ui.utilStack.icon:SetPoint("CENTER", 0, 1)
+      end
+    end
     ui.utilStack.pbTip = ns.L("actCombineStacksTip")
+    self:LayoutBagsToolbar()
 
     -- Mini Equipped Bags Strip (anchored right-to-left along right edge of footer!)
     local metas = stats.bagMetas or {}
@@ -4462,12 +4995,24 @@ function Panel:Refresh()
       ui.inspector:SetPoint("BOTTOMRIGHT", ui.footer, "BOTTOMRIGHT", 0, 0)
     end
 
-    -- Refresh inspector if pointing to a still-valid slot
+    -- Refresh inspector if pointing to a still-valid slot; clear stale inspectedItem if gone
     if ns.Gamepad.selectedNode and ns.Gamepad.selectedNode.pbLiveSlot then
       self:UpdateInspector(ns.Gamepad.selectedNode.pbRec)
       ns.Gamepad:SyncSelectedSecureItem(ns.Gamepad.selectedNode)
     else
-      self:UpdateInspector(self.inspectedItem)
+      local insp = self.inspectedItem
+      if insp then
+        local map = insp.bag ~= nil and ui.bagSlotMap and ui.bagSlotMap[insp.bag]
+        local liveSlot = (map and insp.slot ~= nil) and map[insp.slot] or nil
+        if liveSlot and liveSlot:IsShown() and not liveSlot.pbDimmed
+            and liveSlot.pbRec and not liveSlot.pbRec.empty
+            and (insp.empty or liveSlot.pbRec.itemID == insp.itemID) then
+          insp = liveSlot.pbRec
+        else
+          insp = nil
+        end
+      end
+      self:UpdateInspector(insp)
     end
   elseif tab == "alts" then
     local hasPadBank = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.GetCachedItems) == "function"
@@ -4493,6 +5038,10 @@ function Panel:Refresh()
     av.chkMail:SetLabel(ns.L("chkSearchMail"))
     av.chkMail:SetChecked(self.altIncMail == true)
     av.chkMail:SetShown(hasPadMail)
+    if av.sourceLegend then
+      av.sourceLegend:SyncLayout()
+      av.sourceLegend:SetShown(hasPadBank or hasPadMail)
+    end
 
     if viewingAlt then self:LayoutPanes() end
 
@@ -4582,27 +5131,7 @@ function Panel:Refresh()
       local maxP = math.max(1, math.ceil(#list / perPage))
       if self.altPageNum > maxP then self.altPageNum = maxP end
       local sIdx = (self.altPageNum - 1) * perPage
-      for i = 1, #av.slots do
-        local s = av.slots[i]
-        local it = (i <= perPage) and list[sIdx + i] or nil
-        if it then
-          s.pbLink = it.link
-          s.pbEntry = it
-          s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-          s.icon:Show()
-          s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
-          if type(s.SetBackdropBorderColor) == "function" then
-            s:SetBackdropBorderColor(qualityBorder(it.quality))
-          end
-          ns.Compat.ApplySourceBadges(s, it, showBagBadge)
-          s:Show()
-        else
-          s.pbLink = nil
-          s.pbEntry = nil
-          ns.Compat.ApplySourceBadges(s, nil)
-          s:Hide()
-        end
-      end
+      populateRealmSlots(av.slots, list, sIdx, perPage, showBagBadge)
       av.pager.prevBtn:SetText(ns.L("btnPrev"))
       av.pager.nextBtn:SetText(ns.L("btnNext"))
       av.pager.prevBtn:SetEnabled(self.altPageNum > 1)
@@ -4657,6 +5186,10 @@ function Panel:Refresh()
     ui.chkMail:SetLabel(ns.L("chkSearchMail"))
     ui.chkMail:SetChecked(self.searchIncMail == true)
     ui.chkMail:SetShown(hasPadMail)
+    if ui.sourceLegend then
+      ui.sourceLegend:SyncLayout()
+      ui.sourceLegend:SetShown(hasCompanions)
+    end
     self:LayoutPanes()
 
     local list = ns.Compat.CollectRealmItems({
@@ -4674,27 +5207,7 @@ function Panel:Refresh()
     if self.searchGridPage > maxP then self.searchGridPage = maxP end
     local gStart = (self.searchGridPage - 1) * perPage
     local showBagBadge = (hasPadBank and self.searchIncBanks) or (hasPadMail and self.searchIncMail)
-    for i = 1, #ui.slots do
-      local s = ui.slots[i]
-      local it = (i <= perPage) and list[gStart + i] or nil
-      if it then
-        s.pbLink = it.link
-        s.pbEntry = it
-        s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-        s.icon:Show()
-        s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
-        if type(s.SetBackdropBorderColor) == "function" then
-          s:SetBackdropBorderColor(qualityBorder(it.quality))
-        end
-        ns.Compat.ApplySourceBadges(s, it, showBagBadge)
-        s:Show()
-      else
-        s.pbLink = nil
-        s.pbEntry = nil
-        ns.Compat.ApplySourceBadges(s, nil)
-        s:Hide()
-      end
-    end
+    populateRealmSlots(ui.slots, list, gStart, perPage, showBagBadge)
     ui.pager.prevBtn:SetText(ns.L("btnPrev"))
     ui.pager.nextBtn:SetText(ns.L("btnNext"))
     ui.pager.prevBtn:SetEnabled(self.searchGridPage > 1)
@@ -4805,7 +5318,9 @@ function Panel:RefreshItemOverlays()
   if not (self.frame and self.frame:IsShown() and self.activeTab == "bags") then return end
   for _, s in ipairs(self.bagsUI.slots) do
     local rec = s.pbRec
-    self:UpdateSlotOverlays(s, (rec and not rec.empty) and rec or nil)
+    local has = rec and not rec.empty
+    self:UpdateSlotOverlays(s, has and rec or nil)
+    s._pbHadOverlay = has == true
   end
 end
 
@@ -4859,6 +5374,8 @@ end
 function Panel:Hide()
   self.pendingHideAfterCombat = false
   self._hoveredSlot = nil
+  self.inspectedItem = nil
+  self._inspectorAction = nil
   if self.SetActionCursor then self:SetActionCursor(nil) end
   self:CloseItemMenu()
   if self.frame and self.frame:IsShown() then
@@ -4940,14 +5457,20 @@ function Panel:OnLeaveCombat()
   if not self.frame then
     self:Create()
   end
+  local hadPending = (self._pendingCombatRefresh == true)
+  self._pendingCombatRefresh = false
   if self.pendingHideAfterCombat then
     self:Hide()
-  elseif self.frame and self.frame:IsShown() then
-    self:LayoutPanes()
-    self:Refresh()
-    ns.Gamepad:SyncFramePad()
-    if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.companionFocus then
-      self:SelectInitialNode()
+  elseif self.frame and (self.frame:IsShown() or hadPending) then
+    if self.frame:IsShown() then
+      self:LayoutPanes()
+      self:Refresh()
+      ns.Gamepad:SyncFramePad()
+      if ns.Compat.IsGamepadMode() and not ns.Compat.ConsolePortActive() and not self.companionFocus then
+        self:SelectInitialNode()
+      end
+    else
+      self:Refresh()
     end
   end
 end

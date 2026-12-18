@@ -39,39 +39,15 @@ local SORT_MODES = { "category", "quality", "native" }
 local JUNK_MAX_VALUES = { 0, 100, 500, 1000, 2500, 5000, 10000, 50000 } -- copper per item, 0 = unlimited
 
 local function setShadow(fs)
-  if type(fs) == "table" and type(fs.SetShadowOffset) == "function" then
-    fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 0.95)
-  end
-  return fs
+  return ns.Compat.SetShadow(fs)
 end
 
 local function makeSection(parent, text)
-  local row = CreateFrame("Frame", nil, parent)
-  row:SetHeight(15)
-  row.label = ns.Fonts:Ink(row, "OVERLAY", "NormalSmall")
-  row.label:SetPoint("LEFT", 0, 0)
-  row.label:SetText(text)
-  row.rule = row:CreateTexture(nil, "ARTWORK")
-  row.rule:SetColorTexture(unpack(COLOR.inkRule))
-  if ns.Compat and ns.Compat.RegisterThemedRule then ns.Compat.RegisterThemedRule(row.rule) end
-  row.rule:SetHeight(1)
-  row.rule:SetPoint("LEFT", row.label, "RIGHT", 6, 0)
-  row.rule:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-  return row
+  return ns.Compat.CreateSection(parent, text, COLOR.inkRule)
 end
 
 local function makeWoWButton(parent, w, h, text, onClick)
-  local ok, btn = pcall(CreateFrame, "Button", nil, parent, "UIPanelButtonTemplate")
-  if not ok or type(btn) ~= "table" then btn = CreateFrame("Button", nil, parent) end
-  btn:SetSize(w, h)
-  if type(btn.SetText) == "function" then btn:SetText(text or "") end
-  ns.Fonts:Button(btn, h <= 22)
-  btn:SetScript("OnClick", onClick)
-  btn:HookScript("OnMouseDown", function()
-    if ns.Compat and ns.Compat.NotifyInputActivity then ns.Compat.NotifyInputActivity(false) end
-  end)
-  return btn
+  return ns.Compat.CreateWoWButton(parent, w, h, text, onClick)
 end
 
 local function setRowHovered(row, hovered)
@@ -640,12 +616,12 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       get = function() return ns.db and ns.db.dontFadeItemIcons ~= false end,
       set = function(v) ns.Set("dontFadeItemIcons", v) end },
     { kind = "step", key = "setBagCols",
-      step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 12) + d))) end,
+      step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 15) + d))) end,
       canStep = function(d)
-        local cur = ns.db and ns.db.bagCols or 12
+        local cur = ns.db and ns.db.bagCols or 15
         return (d < 0 and cur > 8) or (d > 0 and cur < 16)
       end,
-      fmt = function() return tostring(ns.db and ns.db.bagCols or 12) end },
+      fmt = function() return tostring(ns.db and ns.db.bagCols or 15) end },
     { kind = "step", key = "setSlotSize",
       step = function(d) ns.Set("slotSize", math.max(32, math.min(48, (ns.db.slotSize or 38) + d * 2))) end,
       canStep = function(d)

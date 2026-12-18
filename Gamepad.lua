@@ -49,6 +49,7 @@ local TOKEN_TO_KEY = {
   rb = "PADRSHOULDER",
   lt = "PADLTRIGGER",
   rt = "PADRTRIGGER",
+  l3 = "PADLSTICK",
   r3 = "PADRSTICK",
 }
 
@@ -69,9 +70,12 @@ local HANDLED_KEYS = {
   PADRSHOULDER = "PADRSHOULDER",
   PADLTRIGGER = "PADLTRIGGER",
   PADRTRIGGER = "PADRTRIGGER",
+  PADLSTICK = "PADLSTICK",
   PADRSTICK = "PADRSTICK",
   PADRSTICKLEFT = "PADRSTICKLEFT",
   PADRSTICKRIGHT = "PADRSTICKRIGHT",
+  PADRSTICKUP = "PADRSTICKUP",
+  PADRSTICKDOWN = "PADRSTICKDOWN",
 }
 
 local KEY_TO_TOKEN = {
@@ -91,6 +95,7 @@ local KEY_TO_TOKEN = {
   [GAMEPAD_SHOULDER_RIGHT or "PADRSHOULDER"] = "rb",
   [GAMEPAD_TRIGGER_LEFT or "PADLTRIGGER"] = "lt",
   [GAMEPAD_TRIGGER_RIGHT or "PADRTRIGGER"] = "rt",
+  PADLSTICK = "l3",
   PADRSTICK = "r3",
 }
 
@@ -138,6 +143,7 @@ local function isDescendantOf(frame, ancestor)
   end
   return false
 end
+Gamepad.IsDescendantOf = isDescendantOf
 
 local function focusedPadBagEditBox()
   if ns.Compat.InCombat() or ns.Compat.ConsolePortActive() or ns.Compat.OnScreenKeyboardOpen() then
@@ -323,6 +329,9 @@ function Gamepad:EnsureCatcher()
         if ns.Compat.InCombat() or shouldYieldPad() then return end
         len = tonumber(len) or 0
         x, y = tonumber(x) or 0, tonumber(y) or 0
+        if len >= 0.60 and ns.Compat and ns.Compat.NotifyInputActivity then
+          ns.Compat.NotifyInputActivity(true)
+        end
         if stick == "Right" or stick == "Camera" then
           if len < 0.30 then
             Gamepad.rStickNextAt = 0
@@ -334,6 +343,9 @@ function Gamepad:EnsureCatcher()
           if math.abs(x) >= math.abs(y) then
             Gamepad.rStickNextAt = now + 0.24
             Gamepad:DispatchKey(x > 0 and "PADRSTICKRIGHT" or "PADRSTICKLEFT")
+          else
+            Gamepad.rStickNextAt = now + 0.16
+            Gamepad:DispatchKey(y > 0 and "PADRSTICKUP" or "PADRSTICKDOWN")
           end
           return
         end
@@ -639,8 +651,7 @@ local mark
 local function makePixelTex(parent, layer, r, g, b, a)
   local t = parent:CreateTexture(nil, layer)
   t:SetColorTexture(r, g, b, a)
-  if type(t.SetSnapToPixelGrid) == "function" then pcall(t.SetSnapToPixelGrid, t, false) end
-  if type(t.SetTexelSnappingBias) == "function" then pcall(t.SetTexelSnappingBias, t, 0) end
+  if ns.Compat and ns.Compat.DisablePixelSnap then ns.Compat.DisablePixelSnap(t) end
   return t
 end
 
@@ -809,6 +820,9 @@ function Gamepad:SelectNode(host, node)
   if not host or not node or not isVisible(node) then return end
   self.selectedHost = host
   self.selectedNode = node
+  if type(host.pbOnNodeSelected) == "function" then
+    pcall(host.pbOnNodeSelected, node)
+  end
   positionMark(host, node)
   self:SyncSelectedSecureItem(node)
   fireScript(node, "OnEnter")
@@ -913,6 +927,32 @@ local function findDirectional(nodes, current, key)
   return best
 end
 
+local function findRowWrap(nodes, current, key)
+  local cL, cR, cB, cT = nodeRect(current)
+  if not cL then return nil end
+  local best, bestX = nil, nil
+  for _, n in ipairs(nodes) do
+    if n ~= current then
+      local nL, nR, nB, nT = nodeRect(n)
+      if nL and intervalGap(cB, cT, nB, nT) == 0 then
+        local nCx = (nL + nR) * 0.5
+        if key == "PADDRIGHT" then
+          if not bestX or nCx < bestX then
+            bestX = nCx
+            best = n
+          end
+        elseif key == "PADDLEFT" then
+          if not bestX or nCx > bestX then
+            bestX = nCx
+            best = n
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 function Gamepad:Navigate(host, key)
   if shouldYieldPad() then return false end
   local isDir = (key == "PADDUP" or key == "PADDDOWN" or key == "PADDLEFT" or key == "PADDRIGHT")
@@ -948,7 +988,12 @@ function Gamepad:Navigate(host, key)
       return true
     end
 
-    if key == "PADDUP" or key == "PADDDOWN" then
+    if key == "PADDLEFT" or key == "PADDRIGHT" then
+      local wrapped = findRowWrap(nodes, node, key)
+      if wrapped then
+        self:SelectNode(host, wrapped)
+      end
+    elseif key == "PADDUP" or key == "PADDDOWN" then
       local nextIdx = idx + (key == "PADDUP" and -1 or 1)
       if nextIdx < 1 then nextIdx = #nodes elseif nextIdx > #nodes then nextIdx = 1 end
       self:SelectNode(host, nodes[nextIdx])

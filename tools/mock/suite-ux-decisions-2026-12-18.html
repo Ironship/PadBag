@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PadSuite UX Decision Workbench — PadBank / PadBag / PadMail</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #12100e;
+      --card: #1c1915;
+      --card-2: #24201a;
+      --border: #3d3427;
+      --foreground: #f2ead9;
+      --muted-foreground: #a89b84;
+      --primary: #e2a84b;
+      --primary-fg: #1a140c;
+      --slot-bg: #15120f;
+      --slot-border: #4a3f2f;
+      --badge-bag: #4ade80;
+      --badge-bank: #60a5fa;
+      --badge-mail: #fbbf24;
+      --focus-ring: #f59e0b;
+    }
+    [data-theme="parchment"] {
+      --background: #d8ccb4;
+      --card: #ebe2ce;
+      --card-2: #e0d4bc;
+      --border: #9f8a67;
+      --foreground: #2b2114;
+      --muted-foreground: #66553e;
+      --primary: #8b5a19;
+      --primary-fg: #fff9ee;
+      --slot-bg: #d9ccb2;
+      --slot-border: #8c7553;
+      --focus-ring: #b45309;
+    }
+    [data-theme="contrast"] {
+      --background: #050507;
+      --card: #0e1015;
+      --card-2: #171b24;
+      --border: #5c6b8a;
+      --foreground: #ffffff;
+      --muted-foreground: #b8c4db;
+      --primary: #38bdf8;
+      --primary-fg: #04131c;
+      --slot-bg: #080a0e;
+      --slot-border: #64748b;
+      --focus-ring: #fde047;
+    }
+    body {
+      background: var(--background);
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      margin: 0;
+    }
+    .panel { background: var(--card); border: 1px solid var(--border); }
+    .subpanel { background: var(--card-2); border: 1px solid var(--border); }
+    .muted { color: var(--muted-foreground); }
+    .tab-btn {
+      position: relative;
+      border-bottom: 2px solid transparent;
+      color: var(--muted-foreground);
+    }
+    .tab-btn[aria-selected="true"] {
+      color: var(--foreground);
+      border-bottom-color: var(--primary);
+      font-weight: 600;
+    }
+    .slot {
+      width: 36px; height: 36px;
+      background: var(--slot-bg);
+      border: 1px solid var(--slot-border);
+      border-radius: 4px;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      user-select: none;
+    }
+    .slot.pad-focus {
+      outline: 2px solid var(--focus-ring);
+      outline-offset: 1px;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    }
+    .tri-tl, .tri-tr, .tri-bl {
+      position: absolute; width: 0; height: 0; pointer-events: none;
+    }
+    .tri-tl { top: 1px; left: 1px; border-top: 8px solid var(--badge-bag); border-right: 8px solid transparent; }
+    .tri-tr { top: 1px; right: 1px; border-top: 8px solid var(--badge-bank); border-left: 8px solid transparent; }
+    .tri-bl { bottom: 1px; left: 1px; border-bottom: 8px solid var(--badge-mail); border-right: 8px solid transparent; }
+    .gp-glyph {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 20px; height: 20px; padding: 0 5px;
+      border-radius: 999px; font-size: 11px; font-weight: 700;
+      border: 1px solid var(--border); background: var(--card-2);
+    }
+    .gp-a { color: #4ade80; border-color: #166534; }
+    .gp-b { color: #f87171; border-color: #7f1d1d; }
+    .gp-x { color: #60a5fa; border-color: #1e3a8a; }
+    .gp-y { color: #facc15; border-color: #713f12; }
+    .decision-chip {
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--foreground);
+      cursor: pointer;
+    }
+    .decision-chip[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--primary-fg);
+      border-color: var(--primary);
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body data-theme="dark">
+  <div class="max-w-7xl mx-auto p-4 md:p-6 space-y-5">
+    <!-- Top Bar -->
+    <header class="panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-lg font-bold tracking-tight">PadSuite UX Decision Workbench — Wdrożone (A1–D1 + P1–P4)</h1>
+        <p class="text-xs muted">Wszystkie propozycje UX (A1–D1) oraz ergonomia pod pada (P1–P4) zostały wdrożone w PadBank, PadBag i PadMail.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3" role="toolbar" aria-label="Global controls">
+        <div class="flex items-center gap-1 subpanel rounded-lg p-1" role="group" aria-label="Motyw">
+          <button class="decision-chip px-2.5 py-1 rounded text-xs" data-set-theme="dark" aria-pressed="true">Dark Retail</button>
+          <button class="decision-chip px-2.5 py-1 rounded text-xs" data-set-theme="parchment" aria-pressed="false">Classic Parchment</button>
+          <button class="decision-chip px-2.5 py-1 rounded text-xs" data-set-theme="contrast" aria-pressed="false">High Contrast</button>
+        </div>
+        <div class="flex items-center gap-1 subpanel rounded-lg p-1" role="group" aria-label="Tryb sterowania">
+          <button class="decision-chip px-2.5 py-1 rounded text-xs" data-set-input="mkb" aria-pressed="true">MKB (Mysz)</button>
+          <button class="decision-chip px-2.5 py-1 rounded text-xs" data-set-input="gamepad" aria-pressed="false">Gamepad (Pad)</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Addon Tabs -->
+    <nav class="panel rounded-xl px-4 pt-2 flex gap-6 overflow-x-auto" role="tablist" aria-label="Sekcje UX">
+      <button class="tab-btn py-2.5 text-sm whitespace-nowrap" role="tab" aria-selected="true" data-tab="padbank">PadBank (A1–A4)</button>
+      <button class="tab-btn py-2.5 text-sm whitespace-nowrap" role="tab" aria-selected="false" data-tab="padbag">PadBag (B1–B3)</button>
+      <button class="tab-btn py-2.5 text-sm whitespace-nowrap" role="tab" aria-selected="false" data-tab="padmail">PadMail (C1–C3)</button>
+      <button class="tab-btn py-2.5 text-sm whitespace-nowrap" role="tab" aria-selected="false" data-tab="suite">Suite (D1)</button>
+      <button class="tab-btn py-2.5 text-sm whitespace-nowrap" role="tab" aria-selected="false" data-tab="gamepad">Gamepad (P1–P4)</button>
+    </nav>
+
+    <!-- Tab Panels -->
+    <main id="tab-content" class="space-y-4"></main>
+
+    <!-- Decision Summary Footer -->
+    <footer class="panel rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-xs space-y-1">
+        <div class="font-semibold">Status wdrożenia (A1–D1 + P1–P4):</div>
+        <div id="decision-summary" class="font-mono muted"></div>
+      </div>
+      <button id="copy-decisions" class="px-3 py-1.5 rounded-lg text-xs font-semibold" style="background: var(--primary); color: var(--primary-fg);">
+        Kopiuj podsumowanie do schowka
+      </button>
+    </footer>
+  </div>
+
+  <script>
+    const state = {
+      theme: 'dark',
+      input: 'mkb',
+      tab: 'padbank',
+      decisions: {
+        A1: 'Wdrożone',
+        A2: 'Wdrożone',
+        A3: 'Wdrożone',
+        A4: 'Wdrożone',
+        B1: 'Wdrożone',
+        B2: 'Wdrożone',
+        B3: 'Wdrożone',
+        C1: 'Wdrożone',
+        C2: 'Wdrożone',
+        C3: 'Wdrożone',
+        D1: 'Wdrożone',
+        P1: 'Wdrożone',
+        P2: 'Wdrożone',
+        P3: 'Wdrożone',
+        P4: 'Wdrożone'
+      }
+    };
+
+    const SECTIONS = {
+      padbank: [
+        {
+          id: 'A1',
+          title: 'A1 — Nawigacja zakładek PadBank',
+          desc: 'Czy połączyć Deposit i Withdraw w jedną zakładkę Transfer (z przełącznikiem kierunku), czy zachować 5 osobnych zakładek?',
+          currentTitle: 'Obecnie: 5 zakładek',
+          currentHtml: `
+            <div class="subpanel rounded p-2.5 space-y-2 text-xs">
+              <div class="flex flex-wrap gap-1">
+                <span class="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/40 font-semibold">Vault</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Deposit</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Withdraw</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Alts</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Settings</span>
+              </div>
+              <p class="muted">Dwa osobne widoki o niemal identycznych kafelkach profesji i regułach.</p>
+            </div>`,
+          propTitle: 'Propozycja: 4 zakładki (Transfer z kierunkiem)',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex gap-1">
+                  <span class="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/40 font-semibold">Vault</span>
+                  <span class="px-2 py-1 rounded border border-[var(--border)]">Transfer</span>
+                  <span class="px-2 py-1 rounded border border-[var(--border)]">Alts</span>
+                  <span class="px-2 py-1 rounded border border-[var(--border)]">Settings</span>
+                </div>
+                <div class="flex gap-1">
+                  <span class="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/40">→ Wpłać</span>
+                  <span class="px-2 py-0.5 rounded border border-[var(--border)]">← Wypłać</span>
+                </div>
+              </div>
+              <p class="muted">Mniej przełączania LB/RB na padzie, wspólny układ kafelków profesji i podglądu.</p>
+            </div>`
+        },
+        {
+          id: 'A2',
+          title: 'A2 — Kafelki profesji i cel banku (Personal / Reagent / Warband)',
+          desc: 'Przejrzysty pasek docelowy (Personal / Reagent / Warband) nad kafelkami z liczbą dopasowanych przedmiotów.',
+          currentTitle: 'Obecnie: Płaska lista kafelków',
+          currentHtml: `
+            <div class="subpanel rounded p-2.5 space-y-2 text-xs">
+              <div class="grid grid-cols-3 gap-1.5">
+                <div class="p-1.5 rounded border border-[var(--border)]">Alchemy (4)</div>
+                <div class="p-1.5 rounded border border-[var(--border)]">Mining (12)</div>
+                <div class="p-1.5 rounded border border-[var(--border)] opacity-50">Cooking (0)</div>
+              </div>
+              <p class="muted">Na padzie kursor mógł trafiać w puste/przyciemnione kafelki.</p>
+            </div>`,
+          propTitle: 'Propozycja: Cel kontenera + aktywne kafelki',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 space-y-2 text-xs">
+              <div class="flex gap-1.5 mb-1">
+                <span class="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40">Bank (0-11)</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Reagent (-3)</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Warband</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <div class="p-1.5 rounded border border-amber-500/60 font-semibold">Alchemy • 4</div>
+                <div class="p-1.5 rounded border border-[var(--border)] font-semibold">Mining • 12</div>
+                <div class="p-1.5 rounded border border-[var(--border)] opacity-35">Cooking • 0 (skip)</div>
+              </div>
+            </div>`
+        },
+        {
+          id: 'A3',
+          title: 'A3 — Siatka Vault 588 slotów (Retail 5–8 zakładek)',
+          desc: 'ScrollFrame z paskiem zakładek banku przypiętym u góry (wzór Baganator) zamiast rozciągania okna poza ekran.',
+          currentTitle: 'Obecnie: Okno bez scrolla przy 588 slotach',
+          currentHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-1.5">
+              <div class="h-20 border border-dashed border-red-400/60 rounded flex items-center justify-center text-red-300">
+                Siatka > 800px wystaje poza dół ekranu
+              </div>
+            </div>`,
+          propTitle: 'Propozycja: Sticky zakładki + ScrollFrame (max 520px)',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-2">
+              <div class="flex gap-1">
+                <span class="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">All</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Tab 1</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Tab 2</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Warband</span>
+              </div>
+              <div class="flex gap-2 items-center">
+                <div class="flex-1 grid grid-cols-8 gap-1">${'<span class="slot">•</span>'.repeat(16)}</div>
+                <div class="w-2 h-16 rounded bg-[var(--border)] relative"><div class="w-2 h-7 rounded bg-[var(--primary)]"></div></div>
+              </div>
+            </div>`
+        },
+        {
+          id: 'A4',
+          title: 'A4 — Widok Alts z bezpiecznym wyjściem',
+          desc: 'Przypięty pasek alta (postać + realm + łączna liczba slotów + przycisk Powrót / B) zamiast mieszania widoku z bieżącym bankiem.',
+          currentTitle: 'Obecnie: Prosty przycisk Back',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">PAD2 (B) potrafiło zamknąć cały bank zamiast wrócić do listy altów.</div>`,
+          propTitle: 'Propozycja: Sticky Alt Banner + B = Powrót',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs flex items-center justify-between">
+              <div><span class="font-semibold text-sky-300">Kaelen-BurningLegion</span> <span class="muted">• 142/210 slotów</span></div>
+              <span class="px-2 py-0.5 rounded border border-[var(--border)]">← Wróć <span class="gp-only gp-glyph gp-b hidden">B</span></span>
+            </div>`
+        }
+      ],
+      padbag: [
+        {
+          id: 'B1',
+          title: 'B1 — Pasek wyszukiwania, filtrów i akcji (Baganator / BetterBags)',
+          desc: 'Gdzie umieścić główne akcje (Sort, Combine, Sell Junk) oraz pole wyszukiwania?',
+          currentTitle: 'Obecnie: Rozproszone przyciski góra + dół',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Część akcji w nagłówku, część na dole, przy 180 slotach kursor musi skakać po całym oknie.</div>`,
+          propTitle: 'Propozycja: Zwarty górny Toolbar + dolny pasek złota/slotów',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="flex-1 px-2 py-1 rounded bg-[var(--slot-bg)] border border-[var(--border)] muted">Szukaj (Ctrl+F)...</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Sort</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Stack</span>
+                <span class="px-2 py-1 rounded border border-[var(--border)]">Junk</span>
+              </div>
+              <div class="flex justify-between muted"><span>Wolne: 34/180</span><span>14,250g 42s</span></div>
+            </div>`
+        },
+        {
+          id: 'B2',
+          title: 'B2 — Układ 180 slotów w 7 grupach na ekranie 800p',
+          desc: 'Zwijane nagłówki kategorii + wewnętrzny scroll siatki, aby okno zawsze mieściło się w pionie na Steam Deck / 800p.',
+          currentTitle: 'Obecnie: Stała wysokość z ryzykiem przepełnienia',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">7 grup obok siebie / pod sobą potrafiło przekroczyć 800px wysokości.</div>`,
+          propTitle: 'Propozycja: Zwijane grupy + Grid ScrollFrame',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-1.5">
+              <div class="font-semibold">▼ Sprzęt (12) &nbsp; ▼ Zużywalne (18) &nbsp; ▶ Quest (4)</div>
+              <div class="grid grid-cols-8 gap-1">${'<span class="slot pad-demo">•</span>'.repeat(8)}</div>
+            </div>`
+        },
+        {
+          id: 'B3',
+          title: 'B3 — Inspektor przedmiotu i menu kontekstowe',
+          desc: 'Dokowany pasek/szuflada po prawej (albo pływające menu) z bezpiecznym 4-sekundowym uzbrojeniem dla Usuń.',
+          currentTitle: 'Obecnie: Pływające menu przy slocie',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Potrafi zasłaniać sąsiednie sloty przy krawędzi ekranu.</div>`,
+          propTitle: 'Propozycja: Prawa szuflada akcji (Gamepad-friendly)',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs flex justify-between items-center">
+              <span>[Miecz Bohatera] • ilvl 619</span>
+              <div class="flex gap-1">
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Użyj</span>
+                <span class="px-2 py-0.5 rounded border border-[var(--border)]">Przenieś</span>
+                <span class="px-2 py-0.5 rounded border border-red-500/50 text-red-300">Usuń (4s)</span>
+              </div>
+            </div>`
+        }
+      ],
+      padmail: [
+        {
+          id: 'C1',
+          title: 'C1 — Skrzynka odbiorcza: Pasek zbiorczy (Postal / TSM Mail)',
+          desc: 'Jedno kliknięcie dla Pobierz wszystko / Tylko złoto / Pomijaj COD z czytelnym licznikiem postępu.',
+          currentTitle: 'Obecnie: Podstawowe przyciski',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Brak podsumowania łącznego złota/załączników przed kliknięciem.</div>`,
+          propTitle: 'Propozycja: Pasek akcji + pigułka podsumowania (14 listów • 1,240g)',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="font-semibold">Inbox: 14 listów • 1,240g • 22 załączniki</span>
+                <div class="flex gap-1">
+                  <span class="px-2 py-1 rounded bg-amber-500/20 border border-amber-500/40 font-semibold">Zbierz wszystko</span>
+                  <span class="px-2 py-1 rounded border border-[var(--border)]">Tylko złoto</span>
+                </div>
+              </div>
+            </div>`
+        },
+        {
+          id: 'C2',
+          title: 'C2 — Zakładka Send: 2 kolumny (Kontakty + Złoto | 12 slotów + Reguły)',
+          desc: 'Lewa kolumna: Odbiorca + szybkie chipy Recent/Alts/Favs/Met + Złoto/COD; prawa: 12 slotów + reguły i profesje.',
+          currentTitle: 'Obecnie: Wąski układ pionowy',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Wymaga przewijania między listą kontaktów a slotami załączników.</div>`,
+          propTitle: 'Propozycja: Dwukolumnowy układ Send (TSM style)',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs grid grid-cols-2 gap-2">
+              <div class="space-y-1 border-r border-[var(--border)] pr-2">
+                <div class="px-2 py-1 rounded bg-[var(--slot-bg)] border border-[var(--border)]">Do: Altbank-Realm</div>
+                <div class="flex gap-1"><span class="px-1.5 py-0.5 rounded border border-[var(--border)]">Alts</span><span class="px-1.5 py-0.5 rounded border border-[var(--border)]">Fav</span><span class="px-1.5 py-0.5 rounded border border-[var(--border)]">Met</span></div>
+              </div>
+              <div class="space-y-1">
+                <div class="grid grid-cols-4 gap-1">${'<span class="slot">+</span>'.repeat(4)}</div>
+                <div class="muted">Auto-dodaj: Herbs • Ore • BoE</div>
+              </div>
+            </div>`
+        },
+        {
+          id: 'C3',
+          title: 'C3 — Czytnik listu (Reader)',
+          desc: 'Boczny podgląd obok listy vs pływające okno modalne z przyciskami Odpowiedz / Zwróć / Usuń.',
+          currentTitle: 'Obecnie: Okno modalne Reader',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Zasłania listę maili podczas przeglądania kolejnych wiadomości.</div>`,
+          propTitle: 'Propozycja: Podgląd Split-Pane po prawej',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs grid grid-cols-2 gap-2">
+              <div class="border-r border-[var(--border)] pr-2 space-y-1">
+                <div class="p-1 rounded bg-amber-500/15">• Auction Won: Flask</div>
+                <div class="p-1 rounded">• Altbank: Ore</div>
+              </div>
+              <div class="space-y-1">
+                <div class="font-semibold">Auction Won: Flask</div>
+                <div class="flex gap-1"><span class="px-1.5 py-0.5 rounded border border-[var(--border)]">Pobierz</span><span class="px-1.5 py-0.5 rounded border border-[var(--border)]">Usuń</span></div>
+              </div>
+            </div>`
+        }
+      ],
+      suite: [
+        {
+          id: 'D1',
+          title: 'D1 — Spójne znaczniki źródeł (CornerTri.tga) i Chrome pakietu',
+          desc: 'Jednolita legenda w całym pakiecie: Zielony TOPLEFT = Torba, Niebieski TOPRIGHT = Bank, Złoty BOTTOMLEFT = Poczta.',
+          currentTitle: 'Obecnie: 18 tekstur paskowych na narożnik',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Ciężkie renderowanie + drobne różnice stylów między addonami.</div>`,
+          propTitle: 'Propozycja: Lekkie 2-teksturowe CornerTri.tga + spójny pasek legendy',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs flex items-center gap-4">
+              <div class="slot pad-demo">
+                <span class="tri-tl"></span><span class="tri-tr"></span><span class="tri-bl"></span>
+                <span>x20</span>
+              </div>
+              <div class="space-y-1">
+                <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-[#4ade80] mr-1"></span> Zielony (TL): w plecaku</div>
+                <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-[#60a5fa] mr-1"></span> Niebieski (TR): w banku</div>
+                <div><span class="inline-block w-2.5 h-2.5 rounded-sm bg-[#fbbf24] mr-1"></span> Złoty (BL): w poczcie</div>
+              </div>
+            </div>`
+        }
+      ],
+      gamepad: [
+        {
+          id: 'P1',
+          title: 'P1 — Quick Zone Jump pod L3 (PADLSTICK)',
+          desc: 'Jedno wciśnięcie lewego drążka natychmiast przenosi fokus między strefami (siatka <-> pasek narzędzi / lewy <-> prawy panel / lista <-> czytnik listu).',
+          currentTitle: 'Wcześniej: Długie przeklikiwanie D-padem',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Przejście przez 12–15 kolumn slotów do prawego panelu lub paska filtrów wymagało wielu kliknięć.</div>`,
+          propTitle: 'Wdrożone: L3 skacze między strefami w całym pakiecie',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-1.5">
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-x">L3</span> <span><b>PadBag / PadBank Vault</b>: Siatka ↔ Górny Toolbar / Pasek Zakładek</span></div>
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-x">L3</span> <span><b>PadBank Transfer / PadBag Alts &amp; Search</b>: Lewy Panel ↔ Prawy Panel</span></div>
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-x">L3</span> <span><b>PadMail Split-Reader</b>: Lista maili ↔ Czytnik listu</span></div>
+            </div>`
+        },
+        {
+          id: 'P2',
+          title: 'P2 — Prawy drążek (PADRSTICKUP / DOWN): Przewijanie i paginacja',
+          desc: 'Prawy drążek w pionie przewija siatki z ScrollFrame i treść maila, a w widokach stronicowanych przełącza strony.',
+          currentTitle: 'Wcześniej: Brak obsługi osi Y prawego drążka w PadBag/PadMail',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Scrollowane widoki (180 slotów, Reader) wymagały myszy lub powolnego D-pada.</div>`,
+          propTitle: 'Wdrożone: RS↑/RS↓ spójne we wszystkich 3 addonach',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-1.5">
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-y">RS ↕</span> <span><b>PadBag Bags / PadBank Vault</b>: płynny scroll ±64px</span></div>
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-y">RS ↕</span> <span><b>PadMail Reader</b>: scroll treści listu ±48px (gdy przewijalna)</span></div>
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-y">RS ↕</span> <span><b>Transfer / Alts / Contacts / Search</b>: zmiana strony (PageStep)</span></div>
+            </div>`
+        },
+        {
+          id: 'P3',
+          title: 'P3 — Inteligentne cofanie [B] (PAD2) + skrót kierunku [Y]',
+          desc: 'Przycisk B warstwowo cofa stan (szuflada → aktywne filtry/wyszukiwanie → widok alta/czytnik → zamknięcie okna), bez przypadkowego wyjścia z banku lub toreb.',
+          currentTitle: 'Wcześniej: B potrafiło od razu zamknąć całe okno',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Użytkownik z aktywnym filtrem lub w widoku alta musiał ponownie otwierać okno.</div>`,
+          propTitle: 'Wdrożone: Warstwowe B + szybkie przełączanie kierunku Y',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs space-y-1.5">
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-b">B</span> <span>Menu/Popup → Stop silnika → AltView/Reader → Czyść filtry → Zamknij</span></div>
+              <div class="flex items-center gap-2"><span class="gp-glyph gp-y">Y</span> <span><b>PadBank Transfer</b> (poza zajętym slotem): Deposit ↔ Withdraw</span></div>
+            </div>`
+        },
+        {
+          id: 'P4',
+          title: 'P4 — Zawijanie wierszy (Row Wrap) + pomijanie pustych/nieaktywnych kafelków',
+          desc: 'D-pad na skraju wiersza zawija na przeciwny koniec tego samego wiersza; fokus omija wyłączone kafelki profesji (0 dopasowań) i puste przyciski.',
+          currentTitle: 'Wcześniej: Blokada na krawędzi rzędu i fokus na pustych kafelkach',
+          currentHtml: `<div class="subpanel rounded p-2.5 text-xs muted">Na 15-kolumnowej siatce powrót od prawego do lewego brzegu wymagał 14 kliknięć.</div>`,
+          propTitle: 'Wdrożone: findRowWrap + pbkSkipPad / pmDimmed / pbDimmed',
+          propHtml: `
+            <div class="subpanel rounded p-2.5 text-xs flex items-center gap-2">
+              <span class="slot">1</span><span class="slot">2</span><span class="muted">⋯</span><span class="slot pad-demo">15</span>
+              <span class="muted">→ PADDRIGHT zawija z 15 na 1 (i odwrotnie)</span>
+            </div>`
+        }
+      ]
+    };
+
+    function render() {
+      document.body.setAttribute('data-theme', state.theme);
+      document.querySelectorAll('[data-set-theme]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.setTheme === state.theme));
+      });
+      document.querySelectorAll('[data-set-input]').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(btn.dataset.setInput === state.input));
+      });
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        btn.setAttribute('aria-selected', String(btn.dataset.tab === state.tab));
+      });
+
+      const container = document.getElementById('tab-content');
+      const items = SECTIONS[state.tab] || [];
+      container.innerHTML = items.map(item => `
+        <section class="panel rounded-xl p-4 space-y-3">
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold">${item.title}</h2>
+              <p class="text-xs muted mt-0.5">${item.desc}</p>
+            </div>
+            <div class="flex gap-1.5" role="group" aria-label="Status ${item.id}">
+              <span class="px-2.5 py-1 rounded text-xs font-semibold" style="background: var(--primary); color: var(--primary-fg);">
+                ${state.decisions[item.id]}
+              </span>
+            </div>
+          </div>
+          <div class="grid md:grid-cols-2 gap-3">
+            <div class="space-y-1">
+              <div class="text-[11px] font-semibold muted uppercase">${item.currentTitle}</div>
+              ${item.currentHtml}
+            </div>
+            <div class="space-y-1">
+              <div class="text-[11px] font-semibold uppercase" style="color: var(--primary)">${item.propTitle}</div>
+              ${item.propHtml}
+            </div>
+          </div>
+        </section>
+      `).join('');
+
+      // Apply gamepad preview mode
+      document.querySelectorAll('.gp-only').forEach(el => {
+        el.classList.toggle('hidden', state.input !== 'gamepad');
+      });
+      document.querySelectorAll('.pad-demo').forEach((el, idx) => {
+        el.classList.toggle('pad-focus', state.input === 'gamepad' && idx === 0);
+      });
+
+      document.getElementById('decision-summary').textContent =
+        Object.entries(state.decisions).map(([k, v]) => `${k}=${v}`).join(' | ');
+    }
+
+    document.addEventListener('click', (e) => {
+      const t = e.target.closest('button');
+      if (!t) return;
+      if (t.dataset.setTheme) { state.theme = t.dataset.setTheme; render(); }
+      else if (t.dataset.setInput) { state.input = t.dataset.setInput; render(); }
+      else if (t.dataset.tab) { state.tab = t.dataset.tab; render(); }
+      else if (t.dataset.decide) { state.decisions[t.dataset.decide] = t.dataset.val; render(); }
+      else if (t.id === 'copy-decisions') {
+        const text = Object.entries(state.decisions).map(([k, v]) => `${k}: ${v}`).join('\n');
+        navigator.clipboard?.writeText(text);
+        t.textContent = 'Skopiowano!';
+        setTimeout(() => { t.textContent = 'Kopiuj wybór do schowka'; }, 1500);
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
