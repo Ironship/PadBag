@@ -1124,7 +1124,7 @@ function Panel:UpdateInspector(rec)
   if rec.ilvl and rec.ilvl > 1 then
     metaParts[#metaParts + 1] = "iLvl " .. tostring(rec.ilvl)
   end
-  local bind = ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType)
+  local bind = ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType, rec.link)
   if bind == "warbound" then
     metaParts[#metaParts + 1] = "|cff44ccff" .. ns.L("bindWarbound") .. "|r"
   elseif bind == "soulbound" then
@@ -1430,7 +1430,7 @@ function Panel:OpenItemMenu(rec, anchorNode)
   if rec.ilvl and rec.ilvl > 1 then
     metaParts[#metaParts + 1] = "iLvl " .. tostring(rec.ilvl)
   end
-  local bind = ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType)
+  local bind = ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType, rec.link)
   if bind == "warbound" then
     metaParts[#metaParts + 1] = "|cff44ccff" .. ns.L("bindWarbound") .. "|r"
   elseif bind == "soulbound" then

@@ -174,7 +174,7 @@ function Engine:BuildSlotRecord(bag, slot, bagMeta)
     itemType = itemType or "",
     itemSubType = itemSubType or "",
     equipLoc = equipLoc or "",
-    bindType = bindType or 0,
+    bindType = bindType,
     isQuest = isQuest or classID == 12,
     isJunk = (quality == 0 and not info.hasNoValue and (tonumber(sellPrice) or 0) > 0),
     isCraftingReagent = isCraftingReagent == true,
