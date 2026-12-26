@@ -360,6 +360,11 @@ function Compat.GetBagMeta(bag)
   }
 end
 
+local function toTriBool(v)
+  if v == nil then return nil end
+  return v == true or v == 1
+end
+
 function Compat.GetBagItemInfo(bag, slot)
   if type(C_Container) == "table" and type(C_Container.GetContainerItemInfo) == "function" then
     local info = C_Container.GetContainerItemInfo(bag, slot)
@@ -370,7 +375,7 @@ function Compat.GetBagItemInfo(bag, slot)
         icon = info.iconFileID,
         count = tonumber(info.stackCount) or 1,
         locked = info.isLocked == true,
-        isBound = info.isBound == true,
+        isBound = toTriBool(info.isBound),
         quality = tonumber(info.quality) or 1,
         readable = info.isReadable == true,
         hasLoot = info.hasLoot == true,
@@ -388,7 +393,7 @@ function Compat.GetBagItemInfo(bag, slot)
         icon = icon,
         count = tonumber(count) or 1,
         locked = locked == true,
-        isBound = isBound == true,
+        isBound = toTriBool(isBound),
         quality = tonumber(quality) or 1,
         readable = readable == true,
         hasLoot = lootable == true,
@@ -618,20 +623,30 @@ local function initBoundStrings()
 end
 
 local bindStateCache = {}
+local bindCacheDirty = false
 
 function Compat.InvalidateBindCache()
-  for k in pairs(bindStateCache) do bindStateCache[k] = nil end
+  bindCacheDirty = true
 end
 
 local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
-  local loc = nil
-  if type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
-    local okLoc, l = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
-    if okLoc and l then loc = l end
+  if isBoundFlag == false then
+    if bindType == 0 then return nil end
+    if bindType == 4 then return "soulbound" end
+    if bindType == 7 or bindType == 8 then return "warbound" end
   end
-  if loc and type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function" then
-    local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
-    if okW and isWuE == true then return "warbound" end
+
+  if type(C_Item) == "table" and type(C_Item.IsBoundToAccountUntilEquip) == "function"
+      and type(ItemLocation) == "table" and type(ItemLocation.CreateFromBagAndSlot) == "function" then
+    local okLoc, loc = pcall(ItemLocation.CreateFromBagAndSlot, ItemLocation, bag, slot)
+    if okLoc and loc then
+      local okW, isWuE = pcall(C_Item.IsBoundToAccountUntilEquip, loc)
+      if okW and isWuE == true then return "warbound" end
+    end
+  end
+
+  if isBoundFlag == false and (bindType == 2 or bindType == 3) then
+    return "boe"
   end
 
   initBoundStrings()
@@ -659,20 +674,35 @@ local function computeBagItemBindState(bag, slot, isBoundFlag, bindType)
 end
 
 -- Returns "warbound" | "soulbound" | "boe" | nil
-function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType)
+function Compat.GetBagItemBindState(bag, slot, isBoundFlag, bindType, itemLink)
+  if isBoundFlag == false and bindType == 0 then
+    return nil
+  end
   if bag == nil or slot == nil then
     if isBoundFlag == true then return "soulbound" end
     if bindType == 2 or bindType == 3 then return "boe" end
     if bindType == 1 or bindType == 4 then return "soulbound" end
+    if bindType == 7 or bindType == 8 then return "warbound" end
     return nil
+  end
+  if bindCacheDirty then
+    for k in pairs(bindStateCache) do bindStateCache[k] = nil end
+    bindCacheDirty = false
   end
   local key = (tonumber(bag) or 0) * 256 + (tonumber(slot) or 0)
   local cached = bindStateCache[key]
-  if cached and cached.isBound == isBoundFlag and cached.bindType == bindType then
+  if cached and cached.isBound == isBoundFlag and cached.bindType == bindType and cached.link == itemLink then
     return cached.state or nil
   end
   local state = computeBagItemBindState(bag, slot, isBoundFlag, bindType)
-  bindStateCache[key] = { isBound = isBoundFlag, bindType = bindType, state = state or false }
+  if cached then
+    cached.isBound = isBoundFlag
+    cached.bindType = bindType
+    cached.link = itemLink
+    cached.state = state or false
+  else
+    bindStateCache[key] = { isBound = isBoundFlag, bindType = bindType, link = itemLink, state = state or false }
+  end
   return state
 end
 

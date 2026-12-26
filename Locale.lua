@@ -19,6 +19,16 @@ ns.LOCALE_LIST = {
 
 local TABLES = {}
 
+local function canRenderLocale(code)
+  return not (ns.Fonts and ns.Fonts.CanRenderLocale) or ns.Fonts:CanRenderLocale(code)
+end
+
+local function mergeLocaleExt(code, ext)
+  local dst = TABLES[code]
+  if not dst then return end
+  for k, v in pairs(ext) do dst[k] = v end
+end
+
 TABLES.enUS = {
   setGroupByCategory = "Group by category (All)", catMisc = "Other", catEmpty = "Empty", lblOtherWindow = "Window",
   addonSummary = "Gamepad-first unified bag replacement with secure item use, instant search, category filters, smart sort & restack, junk seller, and alt bag viewer.",
@@ -637,6 +647,7 @@ TABLES.ruRU = {
   chatHelp = "Команды: /pbag, /pbag settings, /pbag sort, /pbag restack, /pbag junk, /pbag blizzard",
 }
 
+if canRenderLocale("koKR") then
 TABLES.koKR = {
   setGroupByCategory = "카테고리별 그룹 (전체)", catMisc = "기타", catEmpty = "빈 슬롯", lblOtherWindow = "창",
   addonSummary = "게임패드 중심 통합 가방 애드온 — 안전한 아이템 사용, 즉시 검색, 카테고리 필터, 정렬, 잡템 판매 및 부캐 가방 조회.",
@@ -686,7 +697,9 @@ TABLES.koKR = {
   chatPrefix = "|cffffd200PadBag:|r ", chatCombatBlocked = "전투 중에는 사용할 수 없습니다.",
   chatHelp = "명령어: /pbag, /pbag settings, /pbag sort, /pbag restack, /pbag junk, /pbag blizzard",
 }
+end
 
+if canRenderLocale("zhCN") then
 TABLES.zhCN = {
   setGroupByCategory = "按分类分组 (全部)", catMisc = "其他", catEmpty = "空位", lblOtherWindow = "窗口",
   addonSummary = "手柄优先的统一背包插件，支持安全使用物品、即时搜索、分类筛选、智能整理堆叠、出售垃圾及小号背包查看。",
@@ -736,7 +749,9 @@ TABLES.zhCN = {
   chatPrefix = "|cffffd200PadBag:|r ", chatCombatBlocked = "战斗中无法执行此操作。",
   chatHelp = "命令: /pbag, /pbag settings, /pbag sort, /pbag restack, /pbag junk, /pbag blizzard",
 }
+end
 
+if canRenderLocale("zhTW") then
 TABLES.zhTW = {
   setGroupByCategory = "依分類分組 (全部)", catMisc = "其他", catEmpty = "空位", lblOtherWindow = "視窗",
   addonSummary = "手把優先的統一背包插件，支援安全使用物品、即時搜尋、分類篩選、智慧整理堆疊、出售垃圾與分身背包檢視。",
@@ -786,6 +801,7 @@ TABLES.zhTW = {
   chatPrefix = "|cffffd200PadBag:|r ", chatCombatBlocked = "戰鬥中無法執行此操作。",
   chatHelp = "指令: /pbag, /pbag settings, /pbag sort, /pbag restack, /pbag junk, /pbag blizzard",
 }
+end
 
 local CROSS_SEARCH_LOCALES = {
   enUS = {
@@ -884,7 +900,12 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchNone = "Совпадений не найдено.",
     hintMouseSearch = "Shift+Клик Ссылка",
   },
-  koKR = {
+}
+for code, ext in pairs(CROSS_SEARCH_LOCALES) do
+  mergeLocaleExt(code, ext)
+end
+if TABLES.koKR then
+  mergeLocaleExt("koKR", {
     tabSearch = "검색", titleSearch = "PadBag — 통합 검색",
     secGlobalSearchAll = "통합 검색", secRealmItems = "서버 아이템",
     chkUnifyChars = "모든 캐릭터 합산", chkSearchBags = "가방", chkSearchBanks = "은행", chkSearchMail = "우편",
@@ -895,8 +916,10 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchAllHint = "가방, 은행, 받은 우편에서 아이템을 검색하려면 이름을 입력하세요.",
     globalSearchNone = "일치하는 아이템이 없습니다.",
     hintMouseSearch = "Shift+클릭 링크",
-  },
-  zhCN = {
+  })
+end
+if TABLES.zhCN then
+  mergeLocaleExt("zhCN", {
     tabSearch = "搜索", titleSearch = "PadBag — 全局搜索",
     secGlobalSearchAll = "全局搜索", secRealmItems = "服务器物品",
     chkUnifyChars = "合并所有角色", chkSearchBags = "背包", chkSearchBanks = "银行", chkSearchMail = "邮件",
@@ -907,8 +930,10 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchAllHint = "输入物品名称，搜索所有角色的背包、银行与未领取邮件。",
     globalSearchNone = "未找到匹配物品。",
     hintMouseSearch = "Shift+点击 链接",
-  },
-  zhTW = {
+  })
+end
+if TABLES.zhTW then
+  mergeLocaleExt("zhTW", {
     tabSearch = "搜尋", titleSearch = "PadBag — 全域搜尋",
     secGlobalSearchAll = "全域搜尋", secRealmItems = "伺服器物品",
     chkUnifyChars = "合併所有角色", chkSearchBags = "背包", chkSearchBanks = "銀行", chkSearchMail = "郵件",
@@ -919,12 +944,7 @@ local CROSS_SEARCH_LOCALES = {
     globalSearchAllHint = "輸入物品名稱，搜尋所有角色的背包、銀行與未領取郵件。",
     globalSearchNone = "找不到符合的物品。",
     hintMouseSearch = "Shift+點擊 連結",
-  },
-}
-for code, ext in pairs(CROSS_SEARCH_LOCALES) do
-  if TABLES[code] then
-    for k, v in pairs(ext) do TABLES[code][k] = v end
-  end
+  })
 end
 
 local ALIASES = {

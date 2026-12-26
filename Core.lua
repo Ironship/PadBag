@@ -200,6 +200,10 @@ end
 
 function ns.GetRealmCharacters()
   if not ns.db then return {}, 0 end
+  if ns._bagDirty or ns._snapQueued then
+    if ns.Engine then ns.Engine._needsSortCache = nil end
+    ns.SaveCurrentCharacterSnapshot()
+  end
   local bucket = ns.db.chars[ns.RealmKey()] or {}
   local current = ns.Compat.GetPlayerName()
   local list = {}
@@ -365,10 +369,12 @@ end
 
 local function debouncedSnapshot()
   ns._bagDirty = true
+  if ns.Compat and ns.Compat.InCombat and ns.Compat.InCombat() then return end
   if ns._snapQueued then return end
   ns._snapQueued = true
   ns.ScheduleOnce("pb_snapshot", 0.35, function()
     ns._snapQueued = false
+    if ns.Compat and ns.Compat.InCombat and ns.Compat.InCombat() then return end
     if ns.Engine then ns.Engine._needsSortCache = nil end
     ns.SaveCurrentCharacterSnapshot()
   end)
@@ -463,6 +469,7 @@ end
 events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "ADDON_LOADED" then
     if arg1 ~= ADDON then return end
+    events:UnregisterEvent("ADDON_LOADED")
     ensureDB()
     ns.UpdateLanguage()
     if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
@@ -490,13 +497,22 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
     ns.isPlayerMoving = (type(IsPlayerMoving) == "function" and IsPlayerMoving() == true) or false
     ensureDB()
-    ns.UpdateLanguage()
-    if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
-    if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
-      ns.Compat.InitInputMode()
+    local initialLogin = (event == "PLAYER_LOGIN") or (not ns._loginInitialized)
+    if initialLogin then
+      ns._loginInitialized = true
+      ns.UpdateLanguage()
+      if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
+      if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
+        ns.Compat.InitInputMode()
+      end
+      if ns.Engine then ns.Engine._needsSortCache = nil end
+      ns.SaveCurrentCharacterSnapshot()
+    else
+      if ns.Compat and ns.Compat.livePadActive == nil and ns.Compat.InitInputMode then
+        ns.Compat.InitInputMode()
+      end
+      debouncedSnapshot()
     end
-    if ns.Engine then ns.Engine._needsSortCache = nil end
-    ns.SaveCurrentCharacterSnapshot()
     if ns.Panel and ns.Panel.InstallBagHooks then
       ns.Panel:InstallBagHooks()
       if ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not ns.Panel.showingBlizzard then
@@ -701,6 +717,9 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       end
     elseif ns.Panel and ns.Panel.OnLeaveCombat then
       ns.Panel:OnLeaveCombat()
+    end
+    if not inCombat and ns._bagDirty and not ns._snapQueued then
+      debouncedSnapshot()
     end
     return
   end
