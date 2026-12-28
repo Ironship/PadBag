@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.32"
+  or "0.1.33"
 
 local DEFAULTS = {
   enabled = true,
@@ -148,6 +148,7 @@ function ns.SaveCurrentCharacterSnapshot()
           icon = info.icon,
           count = info.count,
           quality = info.quality,
+          isBound = info.isBound == true,
           name = (type(itemName) == "string" and itemName ~= "" and itemName)
             or (type(info.link) == "string" and info.link:match("%[(.-)%]"))
             or ("Item #" .. tostring(info.itemID)),
@@ -580,6 +581,16 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
         ns._uncachedSnapItems[arg1] = nil
         debouncedSnapshot()
       end
+      if ns._uncachedRealmItems and ns._uncachedRealmItems[arg1] then
+        ns._uncachedRealmItems[arg1] = nil
+        if ns.Compat and ns.Compat.InvalidateRealmMetaCache then
+          ns.Compat.InvalidateRealmMetaCache(arg1)
+        end
+        if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown()
+            and (ns.Panel.activeTab == "alts" or ns.Panel.activeTab == "search") then
+          ns.Panel:RequestRefresh()
+        end
+      end
       if ns.Engine and ns.Engine._uncachedItems and ns.Engine._uncachedItems[arg1] then
         ns.Engine._uncachedItems[arg1] = nil
         ns.Engine._needsSortCache = nil
@@ -783,6 +794,7 @@ function ns.GetCachedBagItems(charName)
             link = it.link,
             quality = tonumber(it.quality) or 1,
             count = tonumber(it.count) or 1,
+            isBound = it.isBound == true,
           }
         end
       end

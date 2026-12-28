@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.33
+
+- **Usable Gear & Level Filters in *Alts & Currencies* and *Global Search***:
+  - Added **`Usable gear`** (*Do noszenia*) and **`My level`** (*Mój poziom*) filter checkboxes across **Alts & Currencies** (both *All Characters (Unified)* and individual character views) and **Global Search**, localized across all 11 supported languages.
+  - Filters cached cross-alt bags, banks, and incoming mail down to equippable gear usable by the currently logged-in character's class (weapons, armor proficiencies by client era, shields, cloaks, rings/necks/trinkets, caster off-hands, and relics; excludes non-gear, shirts, tabards, cosmetics, torches, and fishing poles).
+  - Checks `Classes:` / `Races:` tooltip restrictions (bounded cache) and excludes BoP / Soulbound items trapped on other characters (while keeping BoE, Heirloom/Warbound, Warband Bank items, and soulbound items owned by the current character).
+  - Sorts equippable-now gear first (by quality and iLvl), followed by upcoming leveling gear in ascending required-level order (honoring Classic level-40 Plate/Mail unlocks) with compact green/amber `L<lvl>` badges and dimmed icons for future-level items.
+  - Extended cross-alt search matching to include item type, subtype, equip slot (e.g. `mail`, `plate`, `shield`, `axe`, `chest`), and `gear` / `boe` keywords; persisted `isBound` in character bag snapshots and auto-refreshed *Alts*/*Search* on `GET_ITEM_INFO_RECEIVED`.
+
 ## 0.1.32
 
 - **Compact Top Toolbar & Full-Width 15-Column Bag Grid**:

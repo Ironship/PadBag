@@ -747,6 +747,8 @@ end
 
 local stateCache = newBoundedCache(256)
 local actionScanCache = newBoundedCache(256)
+local realmMetaCache = newBoundedCache(512)
+local realmRestrictCache = newBoundedCache(256)
 local petJournalCache = nil
 local mountJournalCache = nil
 local petKnownPrefix = nil
@@ -765,9 +767,19 @@ end
 function Compat.InvalidateKnownCache()
   stateCache:clear()
   actionScanCache:clear()
+  realmRestrictCache:clear()
   petJournalCache = nil
   mountJournalCache = nil
   Compat.InvalidateBindCache()
+end
+
+function Compat.InvalidateRealmMetaCache(itemID)
+  if itemID == nil then
+    realmMetaCache:clear()
+    realmRestrictCache:clear()
+  else
+    realmMetaCache:clear()
+  end
 end
 
 function Compat.IsAlreadyKnownAddonLoaded()
@@ -3159,6 +3171,325 @@ end
 local realmIndexCacheKey = nil
 local realmIndexCacheList = nil
 
+local clientTOCVersion = nil
+local function getClientTOCVersion()
+  if clientTOCVersion then return clientTOCVersion end
+  if type(GetBuildInfo) == "function" then
+    local _, _, _, toc = GetBuildInfo()
+    clientTOCVersion = tonumber(toc) or 11509
+  else
+    clientTOCVersion = 11509
+  end
+  return clientTOCVersion
+end
+
+local EXCLUDED_GEAR_EQUIP_LOCS = {
+  [""] = true,
+  INVTYPE_NON_EQUIP = true,
+  INVTYPE_NON_EQUIP_IGNORE = true,
+  INVTYPE_BAG = true,
+  INVTYPE_QUIVER = true,
+  INVTYPE_BODY = true,
+  INVTYPE_TABARD = true,
+  INVTYPE_AMMO = true,
+  INVTYPE_PROFESSION_TOOL = true,
+  INVTYPE_PROFESSION_GEAR = true,
+}
+
+local UNIVERSAL_ARMOR_EQUIP_LOCS = {
+  INVTYPE_CLOAK = true,
+  INVTYPE_NECK = true,
+  INVTYPE_FINGER = true,
+  INVTYPE_TRINKET = true,
+}
+
+local HOLDABLE_CLASSES = {
+  MAGE = true, PRIEST = true, WARLOCK = true,
+  DRUID = true, SHAMAN = true, PALADIN = true, MONK = true, EVOKER = true,
+}
+
+local SHIELD_CLASSES = {
+  WARRIOR = true, PALADIN = true, SHAMAN = true,
+}
+
+-- Weapon subclasses (Enum.ItemWeaponSubclass):
+-- 0=1HAxe 1=2HAxe 2=Bow 3=Gun 4=1HMace 5=2HMace 6=Polearm 7=1HSword 8=2HSword
+-- 9=Warglaive 10=Staff 13=Fist 15=Dagger 16=Thrown 18=Crossbow 19=Wand
+local CLASS_WEAPON_SUBS = {
+  WARRIOR     = { [0]=true, [1]=true, [2]=true, [3]=true, [4]=true, [5]=true, [6]=true, [7]=true, [8]=true, [10]=true, [13]=true, [15]=true, [16]=true, [18]=true },
+  PALADIN     = { [0]=true, [1]=true, [4]=true, [5]=true, [6]=true, [7]=true, [8]=true },
+  HUNTER      = { [0]=true, [1]=true, [2]=true, [3]=true, [6]=true, [7]=true, [8]=true, [10]=true, [13]=true, [15]=true, [16]=true, [18]=true },
+  ROGUE       = { [0]=true, [2]=true, [3]=true, [4]=true, [7]=true, [13]=true, [15]=true, [16]=true, [18]=true },
+  PRIEST      = { [4]=true, [10]=true, [15]=true, [19]=true },
+  DEATHKNIGHT = { [0]=true, [1]=true, [4]=true, [5]=true, [6]=true, [7]=true, [8]=true },
+  SHAMAN      = { [0]=true, [1]=true, [4]=true, [5]=true, [10]=true, [13]=true, [15]=true },
+  MAGE        = { [7]=true, [10]=true, [15]=true, [19]=true },
+  WARLOCK     = { [7]=true, [10]=true, [15]=true, [19]=true },
+  MONK        = { [0]=true, [4]=true, [6]=true, [7]=true, [10]=true, [13]=true },
+  DRUID       = { [4]=true, [5]=true, [6]=true, [10]=true, [13]=true, [15]=true },
+  DEMONHUNTER = { [0]=true, [7]=true, [9]=true, [13]=true },
+  EVOKER      = { [0]=true, [1]=true, [4]=true, [5]=true, [7]=true, [8]=true, [10]=true, [13]=true, [15]=true },
+}
+
+local function getAllowedArmorTier(classToken, subClassID, toc)
+  -- subClassID: 1=Cloth, 2=Leather, 3=Mail, 4=Plate
+  -- Returns allowed (bool), unlockLevel (number, 0 if available at level 1)
+  if classToken == "MAGE" or classToken == "PRIEST" or classToken == "WARLOCK" then
+    return subClassID == 1, 0
+  elseif classToken == "ROGUE" or classToken == "MONK" or classToken == "DEMONHUNTER" then
+    return subClassID == 2, 0
+  elseif classToken == "DRUID" then
+    if toc < 40000 then return (subClassID == 2 or subClassID == 1), 0 end
+    return subClassID == 2, 0
+  elseif classToken == "HUNTER" or classToken == "SHAMAN" then
+    if toc < 70000 then
+      if subClassID == 2 then return true, 0 end
+      if subClassID == 3 then return true, 40 end
+      return false, 0
+    end
+    return subClassID == 3, 0
+  elseif classToken == "EVOKER" then
+    return subClassID == 3, 0
+  elseif classToken == "WARRIOR" or classToken == "PALADIN" then
+    if toc < 40000 then
+      if subClassID == 2 or subClassID == 3 then return true, 0 end
+      if subClassID == 4 then return true, 40 end
+      return false, 0
+    elseif toc < 70000 then
+      if subClassID == 3 then return true, 0 end
+      if subClassID == 4 then return true, 40 end
+      return false, 0
+    end
+    return subClassID == 4, 0
+  elseif classToken == "DEATHKNIGHT" then
+    return subClassID == 4, 0
+  end
+  return false, 0
+end
+
+local function extractGlobalPrefix(raw)
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local p = raw:match("^(.-)%%s")
+  return (type(p) == "string" and p ~= "") and p or nil
+end
+
+local function isHyperlinkRestrictedForPlayer(link, playerClassLocal)
+  if type(link) ~= "string" or link == "" then return false end
+  local cached = realmRestrictCache:get(link)
+  if cached ~= nil then return cached == true end
+
+  local classPrefix = extractGlobalPrefix(_G.ITEM_CLASSES_ALLOWED)
+  local racePrefix = extractGlobalPrefix(_G.ITEM_RACES_ALLOWED)
+  local restricted = false
+  local gotLines = false
+
+  local function checkLine(text, r, g, b)
+    if type(text) ~= "string" or text == "" then return end
+    local clean = stripColor(text)
+    if classPrefix and clean:sub(1, #classPrefix) == classPrefix then
+      if isRedColor(r, g, b) then
+        restricted = true
+      elseif type(playerClassLocal) == "string" and playerClassLocal ~= "" then
+        local rest = clean:sub(#classPrefix + 1)
+        if not rest:find(playerClassLocal, 1, true) then
+          restricted = true
+        end
+      end
+    elseif racePrefix and clean:sub(1, #racePrefix) == racePrefix then
+      if isRedColor(r, g, b) then
+        restricted = true
+      end
+    end
+  end
+
+  if type(C_TooltipInfo) == "table" and type(C_TooltipInfo.GetHyperlink) == "function" then
+    local ok, data = pcall(C_TooltipInfo.GetHyperlink, link)
+    if ok and type(data) == "table" and type(data.lines) == "table" and #data.lines > 0 then
+      gotLines = true
+      if type(TooltipUtil) == "table" and type(TooltipUtil.SurfaceArgs) == "function" then
+        pcall(TooltipUtil.SurfaceArgs, data)
+      end
+      for i = 2, #data.lines do
+        local row = data.lines[i]
+        if type(row) == "table" then
+          if type(TooltipUtil) == "table" and type(TooltipUtil.SurfaceArgs) == "function" and row.leftText == nil then
+            pcall(TooltipUtil.SurfaceArgs, row)
+          end
+          if Compat.IsReadable(row.leftText) and type(row.leftText) == "string" then
+            local lr, lg, lb = extractColorRGB(row.leftColor)
+            checkLine(row.leftText, lr, lg, lb)
+            if restricted then break end
+          end
+        end
+      end
+    end
+  end
+
+  if not gotLines then
+    local tip = ensureScanTip()
+    tip:SetOwner(WorldFrame, "ANCHOR_NONE")
+    tip:ClearLines()
+    local ok = pcall(tip.SetHyperlink, tip, link)
+    local n = ok and (tip:NumLines() or 0) or 0
+    if n > 0 then
+      gotLines = true
+      for i = 2, n do
+        local left = _G["PadBagScanTooltipTextLeft" .. i]
+        local lt = left and left:GetText()
+        if Compat.IsReadable(lt) and type(lt) == "string" and lt ~= "" then
+          local lr, lg, lb = nil, nil, nil
+          if type(left.GetTextColor) == "function" then lr, lg, lb = left:GetTextColor() end
+          checkLine(lt, lr, lg, lb)
+          if restricted then break end
+        end
+      end
+    end
+  end
+
+  if gotLines then
+    realmRestrictCache:set(link, restricted)
+  end
+  return restricted
+end
+
+local function getRealmItemMeta(entry)
+  local itemRef = entry.link or entry.id
+  if not itemRef then return nil end
+  local cached = realmMetaCache:get(itemRef)
+  if cached ~= nil then return cached end
+
+  local _, _, infoQual, ilvl, reqLevel, itemType, itemSubType, _, equipLoc, _, _, classID, subClassID, bindType =
+    Compat.GetItemInfo(itemRef)
+  local fullyCached = (classID ~= nil)
+  if not fullyCached then
+    local _, instType, instSubType, instEquipLoc, _, instClassID, instSubClassID =
+      Compat.GetItemInfoInstant(itemRef)
+    itemType = itemType or instType
+    itemSubType = itemSubType or instSubType
+    equipLoc = equipLoc or instEquipLoc
+    classID = instClassID
+    subClassID = instSubClassID
+    local reqID = tonumber(entry.id) or (type(entry.link) == "string" and tonumber(entry.link:match("item:(%d+)")))
+    if reqID then
+      ns._uncachedRealmItems = ns._uncachedRealmItems or {}
+      ns._uncachedRealmItems[reqID] = true
+      if type(C_Item) == "table" and type(C_Item.RequestLoadItemDataByID) == "function" then
+        pcall(C_Item.RequestLoadItemDataByID, reqID)
+      end
+    end
+  end
+
+  local slotGlobal = (type(equipLoc) == "string" and equipLoc ~= "" and type(_G[equipLoc]) == "string") and _G[equipLoc] or ""
+  local meta = {
+    classID = tonumber(classID) or -1,
+    subClassID = tonumber(subClassID) or 0,
+    equipLoc = type(equipLoc) == "string" and equipLoc or "",
+    reqLevel = tonumber(reqLevel) or 0,
+    ilvl = tonumber(ilvl) or 0,
+    bindType = tonumber(bindType) or 0,
+    quality = tonumber(infoQual) or tonumber(entry.quality) or 1,
+    lowType = Compat.LowerUTF8(itemType or ""),
+    lowSubType = Compat.LowerUTF8(itemSubType or ""),
+    lowSlot = Compat.LowerUTF8(slotGlobal),
+    fullyCached = fullyCached,
+  }
+  if fullyCached then
+    realmMetaCache:set(itemRef, meta)
+  end
+  return meta
+end
+
+local function isEntryAccessibleToPlayer(entry, meta, currentPlayer)
+  if not meta then return true end
+  -- Heirlooms (quality 7) and Warbound / Bind-on-Account items (bindType 7/8/9) can always be used across alts.
+  if meta.quality == 7 or meta.bindType == 7 or meta.bindType == 8 or meta.bindType == 9 then
+    return true
+  end
+  local isBoP = (meta.bindType == 1)
+  if type(entry.holders) == "table" and #entry.holders > 0 then
+    for i = 1, #entry.holders do
+      local h = entry.holders[i]
+      if h.isWarband == true or (currentPlayer and h.owner == currentPlayer) then
+        return true
+      end
+      if not isBoP and h.hasUnbound ~= false then
+        return true
+      end
+    end
+    return false
+  end
+  if entry.isWarband == true or (currentPlayer and entry.owner == currentPlayer) then
+    return true
+  end
+  if isBoP or entry.hasUnbound == false then
+    return false
+  end
+  return true
+end
+
+-- Evaluates whether a cached realm item is equippable gear usable by the current character's class.
+-- Returns usableByClass (bool), equippableNow (bool), effectiveReqLevel (number), meta (table).
+function Compat.EvaluateRealmUsableGear(entry, classToken, classLocal, playerLevel, currentPlayer)
+  if type(entry) ~= "table" then return false, false, 0, nil end
+  local meta = getRealmItemMeta(entry)
+  if not meta then return false, false, 0, nil end
+  local cid = meta.classID
+  if cid ~= 2 and cid ~= 4 then return false, false, 0, meta end
+  local eloc = meta.equipLoc
+  if EXCLUDED_GEAR_EQUIP_LOCS[eloc] then return false, false, 0, meta end
+
+  local toc = getClientTOCVersion()
+  local scid = meta.subClassID
+  local armorUnlockLvl = 0
+
+  if cid == 2 then
+    if scid == 14 or scid == 20 then return false, false, 0, meta end
+    local allowed = CLASS_WEAPON_SUBS[classToken]
+    if not (allowed and allowed[scid]) then return false, false, 0, meta end
+    if classToken == "ROGUE" and scid == 0 and toc < 30000 then return false, false, 0, meta end
+    if classToken == "DRUID" and scid == 6 and toc < 30000 then return false, false, 0, meta end
+  else
+    -- Armor (classID == 4)
+    if scid == 5 then return false, false, 0, meta end -- Cosmetic
+    if UNIVERSAL_ARMOR_EQUIP_LOCS[eloc] then
+      -- Cloak (even though subClassID == 1 Cloth), Neck, Ring, Trinket
+    elseif eloc == "INVTYPE_HOLDABLE" then
+      if not HOLDABLE_CLASSES[classToken] then return false, false, 0, meta end
+    elseif scid == 6 or eloc == "INVTYPE_SHIELD" then
+      if not SHIELD_CLASSES[classToken] then return false, false, 0, meta end
+    elseif scid == 7 then
+      if classToken ~= "PALADIN" then return false, false, 0, meta end
+    elseif scid == 8 then
+      if classToken ~= "DRUID" then return false, false, 0, meta end
+    elseif scid == 9 then
+      if classToken ~= "SHAMAN" then return false, false, 0, meta end
+    elseif scid == 10 then
+      if classToken ~= "DEATHKNIGHT" then return false, false, 0, meta end
+    elseif scid == 11 then
+      if classToken ~= "PALADIN" and classToken ~= "DRUID" and classToken ~= "SHAMAN" and classToken ~= "DEATHKNIGHT" then
+        return false, false, 0, meta
+      end
+    elseif scid == 0 then
+      -- Misc armor with a valid combat slot (e.g. engineering goggles)
+    else
+      local okArmor, unlockLvl = getAllowedArmorTier(classToken, scid, toc)
+      if not okArmor then return false, false, 0, meta end
+      armorUnlockLvl = unlockLvl or 0
+    end
+  end
+
+  if not isEntryAccessibleToPlayer(entry, meta, currentPlayer) then
+    return false, false, 0, meta
+  end
+  if entry.link and isHyperlinkRestrictedForPlayer(entry.link, classLocal) then
+    return false, false, 0, meta
+  end
+
+  local effReq = math.max(meta.reqLevel or 0, armorUnlockLvl)
+  local canNow = (effReq <= (playerLevel or 1))
+  return true, canNow, effReq, meta
+end
+
 local function getSourceRev(src, opts)
   if opts.localSource == src then
     if type(ns.GetCacheRev) == "function" then return tostring(ns.GetCacheRev()) end
@@ -3244,12 +3575,14 @@ function Compat.CollectRealmItems(opts)
                 isWarband = it.isWarband == true,
                 source = itemSrc,
                 count = 0,
+                hasUnbound = false,
                 sender = it.sender,
                 daysLeft = it.daysLeft,
               }
               oMap[itemSrc] = h
               agg.holders[#agg.holders + 1] = h
             end
+            if it.isBound ~= true then h.hasUnbound = true end
             h.count = h.count + cnt
           else
             local oBucket = byItem[owner]
@@ -3278,12 +3611,14 @@ function Compat.CollectRealmItems(opts)
                 link = it.link,
                 quality = qual,
                 count = 0,
+                hasUnbound = false,
                 sender = it.sender,
                 daysLeft = it.daysLeft,
               }
               sBucket[k] = agg
               out[#out + 1] = agg
             end
+            if it.isBound ~= true then agg.hasUnbound = true end
             agg.count = agg.count + cnt
             agg.sources[itemSrc] = (agg.sources[itemSrc] or 0) + cnt
           end
@@ -3344,15 +3679,81 @@ function Compat.CollectRealmItems(opts)
     baseList = out
   end
 
-  if not hasQ then
+  local usableGear = (opts.usableGear == true)
+  local onlyMyLevel = usableGear and (opts.onlyMyLevel == true)
+  if not hasQ and not usableGear then
     return baseList
   end
+
+  local classLocal, classToken
+  if usableGear and type(UnitClass) == "function" then
+    local okC, loc, tok = pcall(UnitClass, "player")
+    if okC then
+      classLocal = Compat.IsReadable(loc) and loc or nil
+      classToken = Compat.IsReadable(tok) and tok or nil
+    end
+  end
+  local playerLevel = (usableGear and type(UnitLevel) == "function" and tonumber(UnitLevel("player"))) or 1
+  local currentPlayer = usableGear and Compat.GetPlayerName() or nil
+
   local filtered = {}
   for i = 1, #baseList do
     local entry = baseList[i]
-    if strFind(entry._low, q, 1, true) then
+    local ok = true
+    local meta = nil
+    local canNow, effReq = true, 0
+    if usableGear then
+      local isUsable
+      isUsable, canNow, effReq, meta = Compat.EvaluateRealmUsableGear(entry, classToken, classLocal, playerLevel, currentPlayer)
+      if not isUsable or (onlyMyLevel and not canNow) then
+        ok = false
+      end
+    end
+    if ok and hasQ then
+      if not strFind(entry._low, q, 1, true) then
+        meta = meta or getRealmItemMeta(entry)
+        local extraMatch = false
+        if meta then
+          if q == "gear" and (meta.classID == 2 or meta.classID == 4) and not EXCLUDED_GEAR_EQUIP_LOCS[meta.equipLoc] then
+            extraMatch = true
+          elseif q == "boe" and meta.bindType == 2 then
+            extraMatch = true
+          elseif (meta.lowSubType ~= "" and strFind(meta.lowSubType, q, 1, true))
+              or (meta.lowType ~= "" and strFind(meta.lowType, q, 1, true))
+              or (meta.lowSlot ~= "" and strFind(meta.lowSlot, q, 1, true)) then
+            extraMatch = true
+          end
+        end
+        if not extraMatch then ok = false end
+      end
+    end
+    if ok then
+      if usableGear then
+        entry._canEquipNow = canNow
+        entry._effReqLevel = effReq
+        entry._reqLevel = meta and meta.reqLevel or 0
+        entry._ilvl = meta and meta.ilvl or 0
+      end
       filtered[#filtered + 1] = entry
     end
+  end
+
+  if usableGear and #filtered > 1 then
+    table.sort(filtered, function(a, b)
+      local aNow = a._canEquipNow == true
+      local bNow = b._canEquipNow == true
+      if aNow ~= bNow then return aNow end
+      if not aNow then
+        local ar = a._effReqLevel or 0
+        local br = b._effReqLevel or 0
+        if ar ~= br then return ar < br end
+      end
+      if a.quality ~= b.quality then return a.quality > b.quality end
+      local ai = a._ilvl or 0
+      local bi = b._ilvl or 0
+      if ai ~= bi then return ai > bi end
+      return a._low < b._low
+    end)
   end
   return filtered
 end

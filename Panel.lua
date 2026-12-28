@@ -22,6 +22,8 @@ local Panel = {
   altUnifyChars = false,
   altIncBanks = true,
   altIncMail = true,
+  altUsableGear = false,
+  altOnlyMyLevel = false,
   searchQuery = "",
   searchGridPage = 1,
   searchListPage = 1,
@@ -29,6 +31,8 @@ local Panel = {
   searchIncBanks = true,
   searchIncMail = true,
   searchUnifyChars = true,
+  searchUsableGear = false,
+  searchOnlyMyLevel = false,
   currPageNum = 1,
   deleteArmedUntil = 0,
   deleteArmedKey = nil,
@@ -2524,6 +2528,8 @@ local function makeRealmSlotButton(parent, size)
   s.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
   s.count = setShadow(ns.Fonts:String(s, "OVERLAY", "Number"))
   s.count:SetPoint("BOTTOMRIGHT", -3, 2)
+  s.lvlBadge = setShadow(ns.Fonts:String(s, "OVERLAY", "DisableSmall"))
+  s.lvlBadge:SetPoint("BOTTOMRIGHT", -2, 2)
   ns.Compat.AttachSourceBadges(s)
   s:SetScript("OnClick", function(selfBtn)
     if selfBtn.pbLink and IsShiftKeyDown() and not ns.Compat.IsGamepadMode() and type(ChatEdit_InsertLink) == "function" then
@@ -2547,7 +2553,7 @@ local function makeRealmSlotButton(parent, size)
   return s
 end
 
-local function populateRealmSlots(slots, list, startIdx, perPage, showBagBadge)
+local function populateRealmSlots(slots, list, startIdx, perPage, showBagBadge, showUsableHints)
   for i = 1, #slots do
     local s = slots[i]
     local it = (i <= perPage) and list[startIdx + i] or nil
@@ -2556,7 +2562,23 @@ local function populateRealmSlots(slots, list, startIdx, perPage, showBagBadge)
       s.pbEntry = it
       s.icon:SetTexture(it.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
       s.icon:Show()
-      s.count:SetText((tonumber(it.count) or 1) > 1 and tostring(it.count) or "")
+      local cnt = tonumber(it.count) or 1
+      s.count:SetText(cnt > 1 and tostring(cnt) or "")
+      if showUsableHints then
+        local canNow = (it._canEquipNow ~= false)
+        local reqLvl = tonumber(it._effReqLevel) or tonumber(it._reqLevel) or 0
+        s.icon:SetAlpha(canNow and 1.0 or 0.68)
+        if s.lvlBadge then
+          if cnt <= 1 and reqLvl > 1 then
+            s.lvlBadge:SetText((canNow and "|cff6ef282L" or "|cffff944dL") .. tostring(reqLvl) .. "|r")
+          else
+            s.lvlBadge:SetText("")
+          end
+        end
+      else
+        s.icon:SetAlpha(1.0)
+        if s.lvlBadge then s.lvlBadge:SetText("") end
+      end
       if type(s.SetBackdropBorderColor) == "function" then
         s:SetBackdropBorderColor(qualityBorder(it.quality))
       end
@@ -2565,6 +2587,8 @@ local function populateRealmSlots(slots, list, startIdx, perPage, showBagBadge)
     else
       s.pbLink = nil
       s.pbEntry = nil
+      s.icon:SetAlpha(1.0)
+      if s.lvlBadge then s.lvlBadge:SetText("") end
       ns.Compat.ApplySourceBadges(s, nil)
       s:Hide()
     end
@@ -2672,10 +2696,20 @@ local function buildAltsPanes(leftPane, rightPane)
     Panel.altPageNum = 1
     Panel:Refresh()
   end, "mail")
-  altView.filterChecks = { altView.chkBanks, altView.chkMail }
+  altView.chkUsableGear = ns.Compat.CreateMiniCheck(altFilterBar, ns.L("chkUsableGear"), function(on)
+    Panel.altUsableGear = on
+    Panel.altPageNum = 1
+    Panel:Refresh()
+  end)
+  altView.chkMyLevel = ns.Compat.CreateMiniCheck(altFilterBar, ns.L("chkMyLevel"), function(on)
+    Panel.altOnlyMyLevel = on
+    Panel.altPageNum = 1
+    Panel:Refresh()
+  end)
+  altView.filterChecks = { altView.chkBanks, altView.chkMail, altView.chkUsableGear, altView.chkMyLevel }
 
   altView.sourceLegend = ns.Compat.CreateSourceLegend(altFilterBar)
-  altView.sourceLegend:SetPoint("RIGHT", altFilterBar, "RIGHT", 0, 0)
+  altView.sourceLegend:SetPoint("TOPRIGHT", altFilterBar, "TOPRIGHT", 0, -1)
   altView.sourceLegend:Hide()
 
   altView.title = ns.Fonts:Ink(altView, "OVERLAY", "NormalSmall")
@@ -2842,7 +2876,19 @@ local function buildSearchPanes(leftPane, rightPane)
     Panel.searchListPage = 1
     Panel:Refresh()
   end, "mail")
-  ui.filterChecks = { ui.chkUnify, ui.chkBags, ui.chkBanks, ui.chkMail }
+  ui.chkUsableGear = ns.Compat.CreateMiniCheck(fBar, ns.L("chkUsableGear"), function(on)
+    Panel.searchUsableGear = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  ui.chkMyLevel = ns.Compat.CreateMiniCheck(fBar, ns.L("chkMyLevel"), function(on)
+    Panel.searchOnlyMyLevel = on
+    Panel.searchGridPage = 1
+    Panel.searchListPage = 1
+    Panel:Refresh()
+  end)
+  ui.filterChecks = { ui.chkUnify, ui.chkBags, ui.chkBanks, ui.chkMail, ui.chkUsableGear, ui.chkMyLevel }
 
   ui.slots = {}
   for i = 1, 64 do
@@ -5038,6 +5084,12 @@ function Panel:Refresh()
     av.chkMail:SetLabel(ns.L("chkSearchMail"))
     av.chkMail:SetChecked(self.altIncMail == true)
     av.chkMail:SetShown(hasPadMail)
+    av.chkUsableGear:SetLabel(ns.L("chkUsableGear"))
+    av.chkUsableGear:SetChecked(self.altUsableGear == true)
+    av.chkUsableGear:Show()
+    av.chkMyLevel:SetLabel(ns.L("chkMyLevel"))
+    av.chkMyLevel:SetChecked(self.altOnlyMyLevel == true)
+    av.chkMyLevel:SetShown(self.altUsableGear == true)
     if av.sourceLegend then
       av.sourceLegend:SyncLayout()
       av.sourceLegend:SetShown(hasPadBank or hasPadMail)
@@ -5116,6 +5168,8 @@ function Panel:Refresh()
         includeBags = true,
         includeBanks = hasPadBank and (self.altIncBanks == true),
         includeMail = hasPadMail and (self.altIncMail == true),
+        usableGear = self.altUsableGear == true,
+        onlyMyLevel = self.altUsableGear == true and self.altOnlyMyLevel == true,
         localSource = "bag",
         localGetter = ns.GetCachedBagItems,
       })
@@ -5131,7 +5185,7 @@ function Panel:Refresh()
       local maxP = math.max(1, math.ceil(#list / perPage))
       if self.altPageNum > maxP then self.altPageNum = maxP end
       local sIdx = (self.altPageNum - 1) * perPage
-      populateRealmSlots(av.slots, list, sIdx, perPage, showBagBadge)
+      populateRealmSlots(av.slots, list, sIdx, perPage, showBagBadge, self.altUsableGear == true)
       av.pager.prevBtn:SetText(ns.L("btnPrev"))
       av.pager.nextBtn:SetText(ns.L("btnNext"))
       av.pager.prevBtn:SetEnabled(self.altPageNum > 1)
@@ -5186,6 +5240,12 @@ function Panel:Refresh()
     ui.chkMail:SetLabel(ns.L("chkSearchMail"))
     ui.chkMail:SetChecked(self.searchIncMail == true)
     ui.chkMail:SetShown(hasPadMail)
+    ui.chkUsableGear:SetLabel(ns.L("chkUsableGear"))
+    ui.chkUsableGear:SetChecked(self.searchUsableGear == true)
+    ui.chkUsableGear:Show()
+    ui.chkMyLevel:SetLabel(ns.L("chkMyLevel"))
+    ui.chkMyLevel:SetChecked(self.searchOnlyMyLevel == true)
+    ui.chkMyLevel:SetShown(self.searchUsableGear == true)
     if ui.sourceLegend then
       ui.sourceLegend:SyncLayout()
       ui.sourceLegend:SetShown(hasCompanions)
@@ -5198,6 +5258,8 @@ function Panel:Refresh()
       includeBags = (not hasCompanions) or (self.searchIncBags == true),
       includeBanks = hasPadBank and (self.searchIncBanks == true),
       includeMail = hasPadMail and (self.searchIncMail == true),
+      usableGear = self.searchUsableGear == true,
+      onlyMyLevel = self.searchUsableGear == true and self.searchOnlyMyLevel == true,
       localSource = "bag",
       localGetter = ns.GetCachedBagItems,
     })
@@ -5207,7 +5269,7 @@ function Panel:Refresh()
     if self.searchGridPage > maxP then self.searchGridPage = maxP end
     local gStart = (self.searchGridPage - 1) * perPage
     local showBagBadge = (hasPadBank and self.searchIncBanks) or (hasPadMail and self.searchIncMail)
-    populateRealmSlots(ui.slots, list, gStart, perPage, showBagBadge)
+    populateRealmSlots(ui.slots, list, gStart, perPage, showBagBadge, self.searchUsableGear == true)
     ui.pager.prevBtn:SetText(ns.L("btnPrev"))
     ui.pager.nextBtn:SetText(ns.L("btnNext"))
     ui.pager.prevBtn:SetEnabled(self.searchGridPage > 1)
@@ -5234,7 +5296,12 @@ function Panel:Refresh()
         r.sub:SetText(formatRealmResultSub(it))
         r.topRight:SetText("x" .. tostring(it.count))
         r.topRight:SetTextColor(unpack(COLOR.gold))
-        r.botRight:SetText("")
+        if self.searchUsableGear == true and (tonumber(it._effReqLevel) or 0) > 1 then
+          local canNow = (it._canEquipNow ~= false)
+          r.botRight:SetText((canNow and "|cff6ef282L" or "|cffff944dL") .. tostring(it._effReqLevel) .. "|r")
+        else
+          r.botRight:SetText("")
+        end
         r:Show()
       else
         r.pbLink = nil
