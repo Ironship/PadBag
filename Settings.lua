@@ -36,6 +36,7 @@ local COLOR = {
 Settings.COLOR = COLOR
 
 local SORT_MODES = { "category", "quality", "native" }
+local ANIM_MODES = { "off", "subtle", "full" }
 local JUNK_MAX_VALUES = { 0, 100, 500, 1000, 2500, 5000, 10000, 50000 } -- copper per item, 0 = unlimited
 
 local function setShadow(fs)
@@ -541,23 +542,22 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       fmt = function() return string.format("%.2fs", ns.db and ns.db.sortInterval or 0.08) end },
   }
 
-  local ry = -15
+  local ry = -14
   for _, d in ipairs(rightDefs) do
     local r = d.kind == "step"
-      and makeStepperRow(rightPane, 18, d.key, d.step, d.fmt, d.canStep, d.pillW)
-      or makeToggleRow(rightPane, 18, false, d.key, d.get, d.set)
+      and makeStepperRow(rightPane, 17, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      or makeToggleRow(rightPane, 17, false, d.key, d.get, d.set)
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 20
+    ry = ry - 19
     view.rows[#view.rows + 1] = r
   end
 
-  ry = ry - 2
   local secUI = makeSection(rightPane, ns.L("setSecAppearance"))
   secUI:SetPoint("TOPLEFT", 0, ry)
   secUI:SetPoint("TOPRIGHT", 0, ry)
   view.secUI = secUI
-  ry = ry - 15
+  ry = ry - 14
 
   local uiDefs = {
     { kind = "step", key = "setLanguage",
@@ -615,6 +615,20 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     { kind = "toggle", key = "setDontFadeItemIcons",
       get = function() return ns.db and ns.db.dontFadeItemIcons ~= false end,
       set = function(v) ns.Set("dontFadeItemIcons", v) end },
+    { kind = "step", key = "setUiAnimations", pillW = 84,
+      step = function(d)
+        local cur = (ns.db and ns.db.uiAnimations) or "subtle"
+        local idx = 2
+        for i, m in ipairs(ANIM_MODES) do if m == cur then idx = i break end end
+        idx = ((idx - 1 + d) % #ANIM_MODES) + 1
+        ns.Set("uiAnimations", ANIM_MODES[idx])
+      end,
+      fmt = function()
+        local cur = (ns.db and ns.db.uiAnimations) or "subtle"
+        if cur == "off" then return ns.L("animOff")
+        elseif cur == "full" then return ns.L("animFull") end
+        return ns.L("animSubtle")
+      end },
     { kind = "step", key = "setBagCols",
       step = function(d) ns.Set("bagCols", math.max(8, math.min(16, (ns.db.bagCols or 15) + d))) end,
       canStep = function(d)
@@ -640,19 +654,19 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
       set = function(v) ns.Set("playSound", v) end },
   }
 
-  -- 13 rows × 18px (20px pitch, 2px gap) ends at 350 / 390px, leaving clear space above 38px legendCard
+  -- 14 rows × 17px (19px pitch, 2px gap) ends at 349 / 390px, leaving 4px clear breathing room above 36px legendCard
   for _, d in ipairs(uiDefs) do
     local r
     if d.kind == "slider" then
-      r = makeSliderRow(rightPane, 18, d.key, d.min, d.max, d.stepV, d.get, d.set, d.fmt)
+      r = makeSliderRow(rightPane, 17, d.key, d.min, d.max, d.stepV, d.get, d.set, d.fmt)
     elseif d.kind == "step" then
-      r = makeStepperRow(rightPane, 18, d.key, d.step, d.fmt, d.canStep, d.pillW)
+      r = makeStepperRow(rightPane, 17, d.key, d.step, d.fmt, d.canStep, d.pillW)
     else
-      r = makeToggleRow(rightPane, 18, false, d.key, d.get, d.set)
+      r = makeToggleRow(rightPane, 17, false, d.key, d.get, d.set)
     end
     r:SetPoint("TOPLEFT", 0, ry)
     r:SetPoint("TOPRIGHT", 0, ry)
-    ry = ry - 20
+    ry = ry - 19
     view.rows[#view.rows + 1] = r
   end
 
@@ -661,7 +675,7 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
   if not okCard or type(card) ~= "table" then card = CreateFrame("Frame", nil, rightPane) end
   card:SetPoint("BOTTOMLEFT", 0, 1)
   card:SetPoint("BOTTOMRIGHT", 0, 1)
-  card:SetHeight(38)
+  card:SetHeight(36)
   if type(card.SetBackdrop) == "function" then
     card:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     card:SetBackdropColor(unpack(COLOR.insetBg))
@@ -671,8 +685,8 @@ function Settings:BuildView(leftPane, rightPane, hostFrame)
     end
   end
   card.text = setShadow(ns.Fonts:String(card, "OVERLAY", "HighlightSmall"))
-  card.text:SetPoint("TOPLEFT", 8, -4)
-  card.text:SetPoint("BOTTOMRIGHT", -8, 4)
+  card.text:SetPoint("TOPLEFT", 8, -3)
+  card.text:SetPoint("BOTTOMRIGHT", -8, 3)
   card.text:SetJustifyH("LEFT")
   card.text:SetJustifyV("TOP")
   card.text:SetWordWrap(true)

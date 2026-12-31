@@ -1,0 +1,1100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PadSuite Cross-Alt Requests — Interactive UI Mockup (PadBag · PadBank · PadMail)</title>
+<style>
+  :root {
+    --frame-bg: #17120d;
+    --frame-bd: #8a6c39;
+    --gold: #ffd24d;
+    --gold-soft: #e2be68;
+    --parch-top: #d6b681;
+    --parch-bot: #c39e66;
+    --ink: #382108;
+    --row: #2a1f14;
+    --row-hov: #453218;
+    --row-bd: #6b522e;
+    --hot: #4d2c11;
+    --hot-bd: #e89a28;
+    --dark: #120d09;
+    --dark-bd: #5a462b;
+    --green: #5ceb6b;
+    --green-bg: #163b1c;
+    --cyan: #5ce1ff;
+    --cyan-bg: #0c2b3c;
+    --blue: #60b8ff;
+    --amber: #ffad2e;
+    --red: #ff5a54;
+    --cream: #f5ebd6;
+    --muted: #b5aa94;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(circle at 30% 10%, #241c14 0%, #0e0b08 100%);
+    color: var(--cream);
+    font-size: 12px;
+    line-height: 1.35;
+    padding: 16px;
+    min-height: 100vh;
+  }
+  .shell { max-width: 1140px; margin: 0 auto; }
+
+  /* Top controls */
+  .topbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between;
+    background: rgba(24, 19, 14, 0.92); border: 1px solid #594426; border-radius: 8px;
+    padding: 8px 12px; margin-bottom: 12px;
+  }
+  .topbar-title { font-weight: 700; color: var(--gold); font-size: 13px; letter-spacing: 0.2px; }
+  .topbar-sub { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill {
+    background: #231a11; border: 1px solid #5c4627; color: var(--cream);
+    padding: 4px 10px; border-radius: 6px; cursor: pointer; font-size: 11px; font-weight: 600;
+  }
+  .pill:hover { border-color: var(--gold); }
+  .pill.active { background: #422912; border-color: var(--gold); color: var(--gold); }
+  .pill.cyan.active { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .pill.green.active { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+
+  /* Scene switcher */
+  .scenes-nav {
+    display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .scenes-nav button {
+    flex: 1 1 160px; padding: 8px 10px; border-radius: 7px; cursor: pointer;
+    background: #1b150f; border: 1px solid #4f3d23; color: var(--muted);
+    font-weight: 700; font-size: 11.5px; text-align: left;
+  }
+  .scenes-nav button:hover { color: var(--cream); border-color: #9e7c44; }
+  .scenes-nav button.active {
+    background: linear-gradient(180deg, #3c2612, #26180b);
+    border-color: var(--gold); color: var(--gold);
+  }
+  .scenes-nav button small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; margin-top: 2px; }
+
+  /* Stage */
+  .stage-grid { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; justify-content: center; padding-bottom: 48px; }
+
+  /* WoW Window */
+  .wow-win {
+    position: relative; width: 696px; height: 512px;
+    background: linear-gradient(180deg, #211912 0%, #15100b 100%);
+    border: 2px solid var(--frame-bd); border-radius: 7px;
+    box-shadow: 0 0 0 1px #060403, 0 14px 36px rgba(0,0,0,0.72);
+    display: flex; flex-direction: column; margin-left: 40px;
+  }
+  .wow-win.pad-focus { box-shadow: 0 0 0 2px #f6ca45, 0 0 16px rgba(246,202,69,0.25), 0 14px 36px rgba(0,0,0,0.72); }
+
+  .win-header {
+    height: 28px; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #3a2a18 0%, #241a10 100%);
+    border-bottom: 1px solid #6b522e; border-radius: 5px 5px 0 0;
+    color: var(--gold); font-weight: 700; font-size: 12px; position: relative;
+  }
+  .portrait {
+    position: absolute; top: -8px; left: -10px; width: 48px; height: 48px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #574128, #19120b);
+    border: 3px solid #a07d3f; display: flex; align-items: center; justify-content: center;
+    font-size: 20px; z-index: 6; box-shadow: 0 2px 8px rgba(0,0,0,0.8);
+  }
+  .close-x {
+    position: absolute; right: 5px; top: 4px; width: 20px; height: 20px;
+    background: #6b1b18; border: 1px solid #c98f3a; border-radius: 3px;
+    color: #ffe8b0; font-weight: 800; font-size: 11px; line-height: 18px; text-align: center;
+  }
+
+  /* Left side tabs */
+  .side-tabs {
+    position: absolute; left: -40px; top: 76px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; width: 40px;
+  }
+  .stab {
+    width: 34px; height: 34px; background: #261c13; border: 1px solid #69502d; border-right: none;
+    border-radius: 5px 0 0 5px; display: flex; align-items: center; justify-content: center;
+    font-size: 16px; cursor: pointer; opacity: 0.8;
+  }
+  .stab.active {
+    width: 40px; height: 36px; background: #472a11; border-color: #e89a28;
+    border-left: 3px solid var(--gold); opacity: 1;
+  }
+  .pad-glyph {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px;
+    font-size: 10px; font-weight: 800; color: #111; margin: 0 2px; vertical-align: middle;
+  }
+  .g-a { background: #64e36c; }
+  .g-b { background: #f2625a; color: #fff; }
+  .g-x { background: #5cb5ff; }
+  .g-y { background: #ffd84a; }
+  .g-sh { background: #363029; color: #eee; border: 1px solid #8a785c; border-radius: 4px; font-size: 9px; }
+
+  /* Top toolbar (for Bags / Vault) */
+  .win-toolbar {
+    height: 30px; margin: 5px 10px 0 44px; padding: 3px 4px;
+    background: #140f0a; border: 1px solid #594426; border-radius: 3px;
+    display: flex; align-items: center; gap: 4px;
+  }
+  .search-in {
+    flex: 1; height: 22px; background: #1d150e; border: 1px solid #5d4628; border-radius: 3px;
+    color: var(--cream); font-size: 11px; padding: 0 7px; min-width: 90px;
+  }
+  .tbtn {
+    height: 22px; min-width: 26px; padding: 0 6px; border-radius: 3px;
+    background: #2b2014; border: 1px solid #6b522e; color: var(--cream);
+    font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    white-space: nowrap;
+  }
+  .tbtn:hover { border-color: var(--gold); background: #3e2d1a; }
+  .tbtn.active { background: #4d2c11; border-color: #e89a28; color: var(--gold); }
+  .tbtn.green { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+  .tbtn.cyan { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .tbtn.disabled { opacity: 0.4; cursor: default; }
+
+  /* Body parchment */
+  .win-body {
+    flex: 1; margin: 7px 10px 6px 10px; display: flex; gap: 10px; min-height: 0;
+  }
+  .parch {
+    flex: 1; background: linear-gradient(180deg, var(--parch-top) 0%, var(--parch-bot) 100%);
+    border: 2px solid #5c401d; border-radius: 4px; padding: 7px;
+    display: flex; flex-direction: column; min-width: 0; color: var(--ink); position: relative;
+    overflow: hidden;
+  }
+  .parch.right-pane { flex: 0 0 268px; }
+  .parch.right-narrow { flex: 0 0 228px; }
+
+  .sec-head {
+    display: flex; align-items: center; gap: 6px; height: 18px; margin-bottom: 4px; position: relative;
+  }
+  .sec-head span.lbl {
+    font-size: 10.5px; font-weight: 800; color: var(--ink); letter-spacing: 0.3px; white-space: nowrap;
+  }
+  .sec-head .rule { flex: 1; height: 1px; background: rgba(61,36,10,0.45); }
+
+  /* Filter bar */
+  .fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; font-size: 11px; font-weight: 600; color: var(--ink); }
+  .legend { margin-left: auto; display: flex; gap: 6px; font-size: 10px; }
+  .dot-sq { display: inline-block; width: 8px; height: 8px; border-radius: 1px; vertical-align: middle; margin-right: 2px; }
+
+  /* Item grid */
+  .item-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, 40px); gap: 4px;
+    align-content: start; flex: 1; padding: 2px 0;
+  }
+  .slot {
+    position: relative; width: 40px; height: 40px; border-radius: 3px;
+    background: #17120c; border: 2px solid #806944;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; cursor: pointer; user-select: none;
+  }
+  .slot.q1 { border-color: #d9d9d9; }
+  .slot.q2 { border-color: #1eff00; }
+  .slot.q3 { border-color: #0070dd; }
+  .slot.q0 { border-color: #888; }
+  .slot.empty { background: rgba(24,18,12,0.45); border-color: rgba(88,66,36,0.55); cursor: default; }
+  .slot:hover:not(.empty) { box-shadow: 0 0 0 2px var(--gold); }
+  .slot.pad-sel { box-shadow: 0 0 0 2px var(--gold), 0 0 10px rgba(255,210,77,0.65); }
+
+  .slot .cnt {
+    position: absolute; right: 2px; bottom: 1px; font-size: 10.5px; font-weight: 800;
+    color: #fff; text-shadow: 1px 1px 1px #000, -1px -1px 1px #000;
+  }
+  /* Corner source triangles */
+  .tri { position: absolute; width: 0; height: 0; border-style: solid; pointer-events: none; }
+  .tri.bag  { top: 0; left: 0; border-width: 8px 8px 0 0; border-color: #36e86b transparent transparent transparent; }
+  .tri.bank { top: 0; right: 0; border-width: 0 8px 8px 0; border-color: transparent #45a8ff transparent transparent; }
+  .tri.mail { bottom: 0; left: 0; border-width: 8px 0 0 8px; border-color: transparent transparent transparent #ffd84a; }
+
+  /* Request Badges! */
+  .req-pill-top {
+    position: absolute; top: 1px; left: 50%; transform: translateX(-50%);
+    height: 13px; padding: 0 3px; border-radius: 2px;
+    background: rgba(8, 30, 44, 0.94); border: 1px solid var(--cyan); color: var(--cyan);
+    font-size: 9px; font-weight: 800; line-height: 11px; white-space: nowrap;
+    display: flex; align-items: center; gap: 1px; pointer-events: none; z-index: 3;
+  }
+  .req-pill-top.others { background: rgba(16, 44, 18, 0.94); border-color: var(--gold); color: var(--green); }
+  .req-pin-live {
+    position: absolute; bottom: 1px; left: 1px; width: 15px; height: 15px; border-radius: 2px;
+    background: rgba(10, 42, 18, 0.95); border: 1px solid var(--green);
+    display: flex; align-items: center; justify-content: center; font-size: 9px; pointer-events: none; z-index: 3;
+  }
+
+  /* Rows (Inbox / Search results / Manager) */
+  .row-card {
+    display: flex; align-items: center; gap: 8px; padding: 5px 7px; margin-bottom: 4px;
+    background: var(--row); border: 1px solid var(--row-bd); border-radius: 3px; color: var(--cream);
+    cursor: pointer;
+  }
+  .row-card:hover { background: var(--row-hov); border-color: var(--gold); }
+  .row-card .meta { flex: 1; min-width: 0; }
+  .row-card .t { font-weight: 700; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-card .s { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row-card .r { text-align: right; font-weight: 700; font-size: 11px; white-space: nowrap; }
+
+  /* PadMail Send right pane */
+  .qa-row { display: flex; gap: 3px; margin-bottom: 8px; }
+  .qa-btn {
+    width: 24px; height: 24px; background: var(--row); border: 1px solid var(--row-bd);
+    border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 12px; cursor: pointer;
+  }
+  .qa-btn:hover { border-color: var(--gold); }
+  .prof-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 6px; }
+  .prof-tile {
+    height: 30px; background: var(--row); border: 1px solid var(--row-bd); border-radius: 3px;
+    display: flex; align-items: center; justify-content: center; font-size: 14px; cursor: pointer;
+  }
+  .prof-banner {
+    height: 52px; background: #1c140c; border: 1px solid #6b522e; border-radius: 3px;
+    padding: 5px 7px; color: var(--muted); font-size: 10.5px; margin-bottom: 8px;
+  }
+  .prof-banner b { color: var(--gold); display: block; margin-bottom: 2px; }
+
+  .send-req-btn {
+    height: 32px; width: 100%; border-radius: 4px; padding: 0 8px;
+    display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 700; font-size: 11.5px;
+    background: var(--green-bg); border: 1px solid var(--green); color: #eaffec;
+    transition: transform 0.08s ease;
+  }
+  .send-req-btn:hover { border-color: var(--gold); background: #1d4d25; }
+  .send-req-btn.bank { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .send-req-btn.empty { background: var(--row); border-color: var(--row-bd); color: var(--muted); opacity: 0.6; }
+
+  .inbox-req-pill {
+    margin-left: auto; height: 18px; padding: 0 7px; border-radius: 3px;
+    background: var(--green-bg); border: 1px solid var(--green); color: #e8ffea;
+    font-size: 10px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .inbox-req-pill:hover { border-color: var(--gold); }
+
+  .gold-block { margin-top: auto; }
+  .coin-inputs { display: flex; gap: 4px; margin-bottom: 4px; }
+  .coin-in { flex: 1; height: 22px; background: #18110a; border: 1px solid #6b522e; border-radius: 3px; color: var(--cream); text-align: right; padding: 0 5px; font-size: 11px; }
+  .gold-btns { display: flex; gap: 4px; }
+  .wow-btn {
+    height: 24px; padding: 0 8px; border-radius: 3px; cursor: pointer; font-weight: 700; font-size: 11px;
+    background: linear-gradient(180deg, #6e1c16, #4a110d); border: 1px solid #b58d46; color: #ffe7a8;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .wow-btn:hover { filter: brightness(1.15); border-color: var(--gold); }
+  .wow-btn.dark { background: var(--row); border-color: var(--row-bd); color: var(--cream); }
+  .wow-btn.green { background: var(--green-bg); border-color: var(--green); color: #e8ffea; }
+  .wow-btn.cyan { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+
+  /* Bottom Tray */
+  .tray {
+    height: 30px; margin: 0 10px 8px 10px; padding: 0 6px 0 10px;
+    background: #120d09; border: 1px solid #594426; border-radius: 3px;
+    display: flex; align-items: center; gap: 8px; font-size: 11px;
+  }
+  .tray .stat-l { color: var(--cream); font-weight: 600; white-space: nowrap; }
+  .tray .status { flex: 1; text-align: center; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tray .stat-r { color: var(--cream); font-weight: 600; white-space: nowrap; }
+  .tray-req {
+    height: 22px; padding: 0 7px; border-radius: 3px; cursor: pointer; font-weight: 800; font-size: 11px;
+    background: #231910; border: 1px solid #7d6237; color: var(--cyan); display: inline-flex; align-items: center; gap: 4px;
+  }
+  .tray-req.hold { border-color: var(--green); color: var(--green); background: #132d17; }
+  .tray-req:hover { border-color: var(--gold); }
+
+  /* Floating Gamepad prompt bar */
+  .prompt-bar {
+    position: absolute; left: 0; right: 0; bottom: -40px; height: 32px;
+    background: #130e0a; border: 1px solid #735933; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 11px; color: var(--cream);
+  }
+
+  /* Floating Request Popup (Menu / Qty / Manager) */
+  .popup-col { width: 344px; }
+  .wow-popup {
+    background: #16110c; border: 2px solid #d9ab43; border-radius: 5px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.8); padding: 10px; position: relative;
+  }
+  .pop-head { display: flex; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid #4f3c22; margin-bottom: 8px; }
+  .pop-title { font-weight: 700; font-size: 12.5px; color: var(--gold); }
+  .pop-meta { font-size: 10.5px; color: var(--muted); }
+  .pop-btn {
+    width: 100%; height: 26px; margin-bottom: 5px; padding: 0 10px; border-radius: 3px;
+    background: var(--row); border: 1px solid var(--row-bd); color: var(--cream);
+    text-align: left; font-weight: 600; font-size: 11.5px; cursor: pointer;
+  }
+  .pop-btn:hover { background: var(--row-hov); border-color: var(--gold); }
+  .pop-btn.cyan { background: var(--cyan-bg); border-color: var(--cyan); color: var(--cyan); }
+  .pop-btn.green { background: var(--green-bg); border-color: var(--green); color: var(--green); }
+  .pop-btn.red { color: #ff8e88; }
+  .pop-btn.disabled { opacity: 0.45; cursor: default; }
+
+  .step-row { display: flex; gap: 4px; margin: 8px 0; }
+  .step-row button {
+    height: 26px; min-width: 36px; background: var(--row); border: 1px solid var(--row-bd);
+    color: var(--cream); border-radius: 3px; font-weight: 700; cursor: pointer;
+  }
+  .step-row button:hover { border-color: var(--gold); }
+  .step-row input {
+    flex: 1; height: 26px; background: #1c140c; border: 1px solid var(--gold);
+    color: #fff3d1; text-align: center; font-weight: 800; font-size: 12.5px; border-radius: 3px;
+  }
+  .preset-row { display: grid; grid-template-columns: repeat(4, 1fr) minmax(48px, auto) minmax(58px, auto); gap: 4px; margin-bottom: 10px; }
+  .preset-row button {
+    height: 22px; padding: 0 5px; background: var(--row); border: 1px solid var(--row-bd); color: var(--cream);
+    border-radius: 3px; font-size: 10px; font-weight: 700; cursor: pointer; white-space: nowrap;
+  }
+  .preset-row button:hover { border-color: var(--gold); }
+
+  /* Login chat preview */
+  .chat-box {
+    margin-top: 12px; background: rgba(12, 10, 8, 0.92); border: 1px solid #4a3921;
+    border-radius: 6px; padding: 8px 10px; font-family: Consolas, monospace; font-size: 11px;
+  }
+  .chat-box .hdr { color: var(--gold); font-weight: 700; margin-bottom: 4px; font-family: inherit; }
+  .chat-line { margin: 2px 0; }
+
+  /* Compose form in PadMail */
+  .form-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .form-row label { width: 48px; text-align: right; font-weight: 700; font-size: 11px; color: var(--ink); }
+  .form-row input { flex: 1; height: 23px; background: #18110b; border: 1px solid #5e4727; border-radius: 3px; color: var(--cream); padding: 0 7px; font-size: 11.5px; }
+  .att-grid { display: grid; grid-template-columns: repeat(6, 44px); gap: 6px; justify-content: center; margin: 8px 0; }
+  .send-foot {
+    margin-top: auto; height: 32px; background: #1a130b; border: 1px solid #5c4627; border-radius: 3px;
+    padding: 0 6px; display: flex; align-items: center; gap: 6px; color: var(--cream); font-size: 11px;
+  }
+  .quick-collect {
+    height: 40px; margin: 0 10px 6px 10px; padding: 3px 4px; background: #140f0a;
+    border: 1px solid #594426; border-radius: 3px; display: flex; gap: 4px;
+  }
+  .qc-pill {
+    flex: 1; background: var(--row); border: 1px solid var(--row-bd); border-radius: 3px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px; color: var(--cream);
+  }
+  .qc-pill b { font-size: 10.5px; }
+  .qc-pill.green { background: var(--green-bg); border-color: var(--green); }
+  .qc-pill.gold { border-color: var(--gold); }
+  .hint-note { color: var(--muted); font-size: 10.5px; text-align: center; margin-top: 6px; }
+  .mgr-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+  .mgr-tabs button { flex: 1; height: 24px; border-radius: 3px; font-weight: 700; font-size: 11px; cursor: pointer; }
+  .del-x { width: 22px; height: 22px; background: #4a1715; border: 1px solid #b8423e; color: #ffb5b0; border-radius: 3px; font-weight: 800; cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="topbar">
+    <div>
+      <div class="topbar-title" id="topTitle">PadSuite Cross-Alt Item Requests — Interactive UI Mockup</div>
+      <div class="topbar-sub" id="topSub">Click items, adjust quantities, withdraw in PadBank, and send in PadMail — live shared state across all 3 addons!</div>
+    </div>
+    <div class="controls">
+      <button class="pill active" id="btnMkb" onclick="setInput('mkb')">MKB</button>
+      <button class="pill" id="btnPad" onclick="setInput('pad')">Gamepad</button>
+      <button class="pill active" id="btnEn" onclick="setLang('en')">EN</button>
+      <button class="pill" id="btnPl" onclick="setLang('pl')">PL</button>
+      <button class="pill" onclick="resetDemo()" id="btnResetDemo">Reset Demo</button>
+    </div>
+  </div>
+
+  <div class="scenes-nav">
+    <button class="active" data-scene="padbag-search" onclick="setScene('padbag-search')">
+      1. PadBag — Alts Unified Search
+      <small>Logged on John Rogue · R-Click / [A]/[Y] to Request</small>
+    </button>
+    <button data-scene="padbag-alt" onclick="setScene('padbag-alt')">
+      2. PadBag — Alt One Bags &amp; Login
+      <small>Live badges, junk guard, login notice &amp; Manager</small>
+    </button>
+    <button data-scene="padbank" onclick="setScene('padbank')">
+      3. PadBank — Withdraw Requested
+      <small>Pull exact missing amounts from Bank to Bags</small>
+    </button>
+    <button data-scene="padmail-inbox" onclick="setScene('padmail-inbox')">
+      4. PadMail — Inbox Shortcut
+      <small>1-click Send Requested pill right on Inbox</small>
+    </button>
+    <button data-scene="padmail-send" onclick="setScene('padmail-send')">
+      5. PadMail — Send Mail Tab
+      <small>Auto-fill To/Subject, split stack &amp; Send</small>
+    </button>
+  </div>
+
+  <div class="stage-grid">
+    <div id="winMount"></div>
+    <div class="popup-col">
+      <div id="popupMount"></div>
+      <div class="chat-box">
+        <div class="hdr" id="chatHdr">Live WoW Chat &amp; Event Log</div>
+        <div id="chatLog"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const I18N = {
+  en: {
+    topTitle: "PadSuite Cross-Alt Item Requests — Interactive UI Mockup",
+    topSub: "Right-click (or click in Gamepad mode) items to request, pull in PadBank, and auto-send in PadMail!",
+    resetDemo: "Reset Demo",
+    chatHdr: "Live WoW Chat & Event Log",
+    pbTitleAlts: "PadBag — Alts & Currencies",
+    pbTitleBags: "PadBag — Inventory (Alt One)",
+    pbkTitleVault: "PadBank — Vault (Alt One)",
+    pmTitleInbox: "PadMail — Inbox (Alt One)",
+    pmTitleSend: "PadMail — Send Mail (Alt One)",
+    unifiedHdr: "All Characters (Unified)",
+    back: "Back", banks: "Banks", mail: "Mail", usable: "Usable gear", bags: "Bags",
+    searchPh: "Search bags...",
+    hintSearchMkb: "Shift+Click Link · R-Click Request",
+    hintBagsHold: "Requested: {b} bags, {k} bank",
+    reqFor: "Request for {p}...",
+    reqAll: "Request All (x{n})",
+    reqEdit: "Edit Request (x{n})...",
+    reqCancel: "Cancel Request",
+    reqOne: "Request for {p} (x1)",
+    linkChat: "Link in Chat",
+    manageAll: "Manage Requests ({n})",
+    soulbound: "Soulbound on alts",
+    onAlts: "On alts: {n}",
+    confirmQty: "Request x{n}",
+    half: "Half", all: "All", remove: "Remove", cancel: "Cancel",
+    mgrTitle: "Cross-Alt Item Requests",
+    tabMine: "My Requests ({n})", tabOthers: "For Alts ({n})",
+    clearMine: "Clear Mine",
+    withdrawReq: "Withdraw Requested ({n})",
+    sendReqReady: "Send Requested -> {p} ({n})",
+    sendReqEmpty: "Send Requested (0)",
+    sendReqBank: "Requested in Bank ({n})",
+    sendInboxPill: "Send Req -> {p} ({n})",
+    secIncoming: "INCOMING MAIL",
+    secQA: "QUICK ATTACH",
+    secProf: "SEND BY PROFESSION",
+    secGold: "QUICK GOLD",
+    secAtt: "ATTACHMENTS (CLICK TO REMOVE)",
+    toLbl: "To:", subjLbl: "Subject:",
+    sendSubmit: "Send Mail", modeGold: "Mode: Gold",
+    profHead: "Blacksmithing -> John Rogue",
+    profSub: "Click a profession tile to auto-address and attach matching trade goods.",
+    loginHdr: "[PadBag] Requested items on Alt One ({b} in bags, {k} in bank):",
+    withdrewLog: "[PadBank] Withdrew requested items into bags: {items}.",
+    sentLog: "[PadMail] Sent {u} requested units to {p} — requests cleared!",
+    reqSaved: "[PadBag] Requested {name} x{qty}.",
+    reqRemoved: "[PadBag] Removed request for {name}.",
+    bankAllInBags: "All requested bank items are already in your bags!",
+    searchBankPh: "Search bank...",
+    emptyList: "(Empty)",
+  },
+  pl: {
+    topTitle: "PadSuite Zamówienia między altami — Interaktywna Makieta UI",
+    topSub: "Kliknij PPM (lub na padzie [A]/[Y]) by zamówić, wypłać w PadBank i wyślij 1 klikiem w PadMail!",
+    resetDemo: "Resetuj demo",
+    chatHdr: "Podgląd czatu WoW i zdarzeń",
+    pbTitleAlts: "PadBag — Alty i waluty",
+    pbTitleBags: "PadBag — Ekwipunek (Alt One)",
+    pbkTitleVault: "PadBank — Bank (Alt One)",
+    pmTitleInbox: "PadMail — Skrzynka (Alt One)",
+    pmTitleSend: "PadMail — Wyślij pocztę (Alt One)",
+    unifiedHdr: "Wszystkie postacie (łącznie)",
+    back: "Wstecz", banks: "Banki", mail: "Poczta", usable: "Użyteczny sprzęt", bags: "Plecaki",
+    searchPh: "Szukaj w plecakach...",
+    hintSearchMkb: "Shift+Klik Link · PPM Zamów",
+    hintBagsHold: "Zamówione: {b} plecak, {k} bank",
+    reqFor: "Zamów dla {p}...",
+    reqAll: "Zamów wszystko (x{n})",
+    reqEdit: "Zmień zamówienie (x{n})...",
+    reqCancel: "Anuluj zamówienie",
+    reqOne: "Zamów dla {p} (x1)",
+    linkChat: "Wklej na czat",
+    manageAll: "Zarządzaj zamówieniami ({n})",
+    soulbound: "Przypisane na altach",
+    onAlts: "Na altach: {n}",
+    confirmQty: "Zamów x{n}",
+    half: "Połowa", all: "Wszystko", remove: "Usuń", cancel: "Anuluj",
+    mgrTitle: "Zamówienia między altami",
+    tabMine: "Moje ({n})", tabOthers: "Dla altów ({n})",
+    clearMine: "Wyczyść moje",
+    withdrawReq: "Wypłać zamówione ({n})",
+    sendReqReady: "Wyślij zam. -> {p} ({n})",
+    sendReqEmpty: "Wyślij zamówione (0)",
+    sendReqBank: "Zamówione w banku ({n})",
+    sendInboxPill: "Wyślij zam. -> {p} ({n})",
+    secIncoming: "ODEBRANE WIADOMOŚCI",
+    secQA: "SZYBKIE ZAŁĄCZNIKI",
+    secProf: "WYŚLIJ WG PROFESJI",
+    secGold: "SZYBKIE ZŁOTO",
+    secAtt: "ZAŁĄCZNIKI (KLIKNIJ ABY USUNĄĆ)",
+    toLbl: "Do:", subjLbl: "Temat:",
+    sendSubmit: "Wyślij pocztę", modeGold: "Tryb: Złoto",
+    profHead: "Kowalstwo -> John Rogue",
+    profSub: "Kliknij ikonę profesji, aby automatycznie wpisać odbiorcę i załączyć materiały.",
+    loginHdr: "[PadBag] Zamówione przedmioty na Alt One ({b} w plecaku, {k} w banku):",
+    withdrewLog: "[PadBank] Wypłacono zamówione przedmioty do plecaka: {items}.",
+    sentLog: "[PadMail] Wysłano {u} zamówionych szt. do {p} — rezerwacje zdjęte!",
+    reqSaved: "[PadBag] Zamówiono: {name} x{qty}.",
+    reqRemoved: "[PadBag] Usunięto zamówienie: {name}.",
+    bankAllInBags: "Wszystkie zamówione przedmioty z banku są już w plecaku!",
+    searchBankPh: "Szukaj w banku...",
+    emptyList: "(Brak)",
+  }
+};
+
+let state;
+function initState(keepPrefs) {
+  const prevLang = keepPrefs && state ? state.lang : "en";
+  const prevInput = keepPrefs && state ? state.input : "mkb";
+  state = {
+    scene: "padbag-search",
+    input: prevInput,
+    lang: prevLang,
+    popup: { mode: "menu", itemId: 2770, qty: 100, mgrTab: "mine" },
+    selectedSlotId: 2770,
+    items: [
+      { id: 2770, name: "Copper Ore", icon: "🪨", q: 1, stack: 20, altBag: 40, altBank: 80, selfBag: 10, soulbound: false },
+      { id: 2772, name: "Iron Ore", icon: "⛓️", q: 1, stack: 20, altBag: 40, altBank: 0, selfBag: 0, soulbound: false },
+      { id: 2840, name: "Copper Bar", icon: "🧱", q: 1, stack: 20, altBag: 0, altBank: 15, selfBag: 0, soulbound: false },
+      { id: 9999, name: "Keen Blade", icon: "⚔️", q: 2, stack: 1, altBag: 1, altBank: 0, selfBag: 0, soulbound: false },
+      { id: 4306, name: "Silk Cloth", icon: "🧵", q: 1, stack: 20, altBag: 32, altBank: 20, selfBag: 0, soulbound: false },
+      { id: 8888, name: "Soulbound Helm", icon: "🪖", q: 3, stack: 1, altBag: 1, altBank: 0, selfBag: 0, soulbound: true },
+      { id: 7777, name: "Cracked Fang", icon: "🦷", q: 0, stack: 20, altBag: 5, altBank: 0, selfBag: 0, soulbound: false },
+      { id: 3820, name: "Stranglekelp", icon: "🌿", q: 1, stack: 20, altBag: 18, altBank: 14, selfBag: 0, soulbound: false },
+    ],
+    requests: [
+      { requester: "John Rogue", itemId: 2770, qty: 100 },
+      { requester: "John Rogue", itemId: 2772, qty: 25 },
+      { requester: "John Rogue", itemId: 2840, qty: 15 },
+    ],
+    sendTo: "",
+    sendSubj: "",
+    sendAtts: [],
+    logs: [],
+  };
+  pushLog("info", t("loginHdr", { b: 2, k: 2 }));
+  pushLog("sub", "• John Rogue: Copper Ore (40 Bags, 60 Bank), Iron Ore (25 Bags), Copper Bar (15 Bank)");
+}
+
+function t(key, vars) {
+  let s = (I18N[state.lang] && I18N[state.lang][key]) || I18N.en[key] || key;
+  if (vars) {
+    for (const [k, v] of Object.entries(vars)) s = s.replaceAll("{" + k + "}", String(v));
+  }
+  return s;
+}
+
+function pushLog(kind, text) {
+  state.logs.unshift({ kind, text });
+  if (state.logs.length > 6) state.logs.pop();
+}
+
+function getItem(id) { return state.items.find(x => x.id === id); }
+function getReq(id) { return state.requests.find(r => r.itemId === id); }
+
+function getAltFulfillment() {
+  let bagTypes = 0, bankTypes = 0, bankUnits = 0, bagPlan = [];
+  for (const r of state.requests) {
+    const it = getItem(r.itemId);
+    if (!it || it.soulbound) continue;
+    const takeBag = Math.min(r.qty, it.altBag);
+    const needBank = Math.min(it.altBank, Math.max(0, r.qty - it.altBag));
+    if (takeBag > 0) { bagTypes++; bagPlan.push({ it, qty: takeBag }); }
+    if (needBank > 0) { bankTypes++; bankUnits += needBank; }
+  }
+  return { bagTypes, bankTypes, bankUnits, bagPlan };
+}
+
+function setInput(mode) { state.input = mode; render(); }
+function setLang(lang) { state.lang = lang; render(); }
+function setScene(sc) {
+  state.scene = sc;
+  if (sc === "padbag-alt") state.popup = { mode: "manager", mgrTab: "others" };
+  else if (sc === "padbag-search") state.popup = { mode: "menu", itemId: state.selectedSlotId || 2770, qty: 100 };
+  else if (sc === "padbank" || sc === "padmail-send" || sc === "padmail-inbox") state.popup = { mode: "manager", mgrTab: "others" };
+  render();
+}
+function resetDemo() { initState(true); render(); }
+
+function openMenu(id, ev) {
+  if (ev) ev.preventDefault();
+  state.selectedSlotId = id;
+  const ex = getReq(id);
+  const it = getItem(id);
+  state.popup = { mode: "menu", itemId: id, qty: ex ? ex.qty : (it ? it.altBag + it.altBank : 1) };
+  render();
+}
+function openQty(id) {
+  const ex = getReq(id);
+  const it = getItem(id);
+  const avail = it ? (it.altBag + it.altBank) : 1;
+  state.popup = { mode: "qty", itemId: id, qty: ex ? ex.qty : avail };
+  render();
+}
+function setQty(v) {
+  state.popup.qty = Math.max(1, Math.min(9999, Math.floor(Number(v) || 1)));
+  render();
+}
+function saveRequest(id, qty) {
+  const it = getItem(id);
+  if (!it) return;
+  const ex = getReq(id);
+  if (ex) ex.qty = qty;
+  else state.requests.push({ requester: "John Rogue", itemId: id, qty });
+  pushLog("ok", t("reqSaved", { name: it.name, qty }));
+  state.popup = { mode: "manager", mgrTab: "mine" };
+  render();
+}
+function removeRequest(id) {
+  const it = getItem(id);
+  state.requests = state.requests.filter(r => r.itemId !== id);
+  if (it) pushLog("warn", t("reqRemoved", { name: it.name }));
+  render();
+}
+function openManager(tab) {
+  state.popup = { mode: "manager", mgrTab: tab || (state.scene === "padbag-search" ? "mine" : "others") };
+  render();
+}
+
+function doWithdrawRequested() {
+  const movedParts = [];
+  for (const r of state.requests) {
+    const it = getItem(r.itemId);
+    if (!it || it.soulbound) continue;
+    const need = Math.min(it.altBank, Math.max(0, r.qty - it.altBag));
+    if (need > 0) {
+      it.altBank -= need;
+      it.altBag += need;
+      movedParts.push(`${it.name} x${need}`);
+    }
+  }
+  if (movedParts.length > 0) pushLog("ok", t("withdrewLog", { items: movedParts.join(", ") }));
+  render();
+}
+
+function doSendRequested() {
+  const ful = getAltFulfillment();
+  if (ful.bagPlan.length === 0) return;
+  state.scene = "padmail-send";
+  state.sendTo = "John Rogue";
+  state.sendSubj = ful.bagPlan.length === 1 ? ful.bagPlan[0].it.name : (state.lang === "pl" ? "Zamówione przedmioty" : "Requested items");
+  let sentUnits = 0;
+  state.sendAtts = [];
+  for (const p of ful.bagPlan) {
+    p.it.altBag -= p.qty;
+    p.it.selfBag += p.qty;
+    sentUnits += p.qty;
+    state.sendAtts.push({ icon: p.it.icon, qty: p.qty, q: p.it.q });
+    const req = getReq(p.it.id);
+    if (req) req.qty -= p.qty;
+  }
+  state.requests = state.requests.filter(r => r.qty > 0);
+  pushLog("ok", t("sentLog", { u: sentUnits, p: "John Rogue" }));
+  render();
+}
+
+function padG(k) {
+  const map = { A: "g-a", B: "g-b", X: "g-x", Y: "g-y", LB: "g-sh", RB: "g-sh" };
+  return `<span class="pad-glyph ${map[k] || "g-sh"}">${k}</span>`;
+}
+
+function renderTray(ful, rightBtnsHtml, statusHtml, leftStat, rightStat) {
+  const tot = state.requests.length;
+  const reqBtn = tot > 0
+    ? `<button class="tray-req ${(ful.bagTypes > 0 || ful.bankTypes > 0) ? "hold" : ""}" onclick="openManager()">✉ ${tot}</button>`
+    : "";
+  return `
+    <div class="tray">
+      <div class="stat-l">${leftStat}</div>
+      <div class="status">${statusHtml}</div>
+      <div class="stat-r">${rightStat}</div>
+      ${reqBtn}
+      ${rightBtnsHtml}
+    </div>
+  `;
+}
+
+function renderWindow() {
+  const isPad = state.input === "pad";
+  const ful = getAltFulfillment();
+  const sc = state.scene;
+  let html = "";
+
+  if (sc === "padbag-search") {
+    const slotsHtml = state.items.map(it => {
+      const total = it.altBag + it.altBank + it.selfBag;
+      const req = getReq(it.id);
+      const selCls = isPad && state.selectedSlotId === it.id ? "pad-sel" : "";
+      const badge = req ? `<div class="req-pill-top">✉${req.qty}</div>` : "";
+      return `
+        <div class="slot q${it.q} ${selCls}" title="${it.name} (R-Click to Request)"
+             oncontextmenu="openMenu(${it.id}, event)" onclick="openMenu(${it.id}, event)">
+          ${it.altBag + it.selfBag > 0 ? '<div class="tri bag"></div>' : ""}
+          ${it.altBank > 0 ? '<div class="tri bank"></div>' : ""}
+          ${badge}
+          <span>${it.icon}</span>
+          ${total > 1 ? `<span class="cnt">${total}</span>` : ""}
+        </div>`;
+    }).join("");
+
+    html = `
+      <div class="wow-win ${isPad ? "pad-focus" : ""}">
+        <div class="portrait">🎒</div>
+        <div class="win-header">${t("pbTitleAlts")}<div class="close-x">×</div></div>
+        <div class="side-tabs">
+          ${isPad ? padG("LB") : ""}
+          <div class="stab">🎒</div>
+          <div class="stab active">👥</div>
+          <div class="stab">🔎</div>
+          <div class="stab">⚙️</div>
+          ${isPad ? padG("RB") : ""}
+        </div>
+        <div class="win-body">
+          <div class="parch">
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="wow-btn" style="width:82px;">${t("back")}</button>
+              <input class="search-in" placeholder="${t("searchPh")}" />
+            </div>
+            <div class="fbar">
+              <label>☑ ${t("banks")}</label>
+              <label>☑ ${t("mail")}</label>
+              <label>☐ ${t("usable")}</label>
+              <div class="legend">
+                <span><i class="dot-sq" style="background:#36e86b"></i>${t("bags")}</span>
+                <span><i class="dot-sq" style="background:#45a8ff"></i>${t("banks")}</span>
+                <span><i class="dot-sq" style="background:#ffd84a"></i>${t("mail")}</span>
+              </div>
+            </div>
+            <div style="font-size:11px;font-weight:700;margin-bottom:4px;">${t("unifiedHdr")} — ${state.items.length} items</div>
+            <div class="item-grid">${slotsHtml}</div>
+          </div>
+        </div>
+        ${renderTray(ful, '<button class="tbtn">📦</button><button class="tbtn">⚙️</button>', t("hintSearchMkb"), "👥 9 · 93g 77s", "83g")}
+        ${isPad ? `<div class="prompt-bar">${padG("A")}/${padG("Y")} Request &nbsp; ${padG("LB")}/${padG("RB")} Tab &nbsp; ${padG("B")} Back</div>` : ""}
+      </div>`;
+  } else if (sc === "padbag-alt") {
+    const slots = [];
+    for (const it of state.items) {
+      if (it.altBag > 0) {
+        const req = getReq(it.id);
+        const showPin = req && !it.soulbound;
+        slots.push(`
+          <div class="slot q${it.q}" title="${it.name}${showPin ? " — Requested by John Rogue x" + req.qty : ""}" onclick="openManager('others')">
+            ${showPin ? '<div class="req-pin-live">✉</div>' : ""}
+            <span>${it.icon}</span>
+            ${it.altBag > 1 ? `<span class="cnt">${it.altBag}</span>` : ""}
+          </div>`);
+      }
+    }
+    while (slots.length < 24) slots.push('<div class="slot empty"></div>');
+    const stText = (ful.bagTypes > 0 || ful.bankTypes > 0)
+      ? `<span style="color:#5ceb6b">✉ ${t("hintBagsHold", { b: ful.bagTypes, k: ful.bankTypes })}</span>`
+      : "Mid-Click · Alt+R-Click Menu";
+    html = `
+      <div class="wow-win ${isPad ? "pad-focus" : ""}">
+        <div class="portrait">🎒</div>
+        <div class="win-header">${t("pbTitleBags")}<div class="close-x">×</div></div>
+        <div class="side-tabs">
+          ${isPad ? padG("LB") : ""}
+          <div class="stab active">🎒</div><div class="stab">👥</div><div class="stab">🔎</div><div class="stab">⚙️</div>
+          ${isPad ? padG("RB") : ""}
+        </div>
+        <div class="win-toolbar">
+          <input class="search-in" placeholder="${t("searchPh")}" />
+          <button class="tbtn active">🎒</button><button class="tbtn">⚔️</button><button class="tbtn">🧪</button><button class="tbtn">🌿</button>
+          <button class="tbtn">✨</button><button class="tbtn">📦</button><button class="tbtn">💰</button>
+        </div>
+        <div class="win-body">
+          <div class="parch">
+            <div class="item-grid">${slots.join("")}</div>
+            <div style="margin-top:auto;padding:6px 8px;background:#1c140c;border:1px solid #5e4727;border-radius:3px;color:var(--cream);font-size:11px;">
+              <b style="color:var(--gold)">Copper Ore</b> · Trade Goods · <span style="color:#5ceb6b">✉ For John Rogue (x${(getReq(2770)||{qty:0}).qty})</span>
+            </div>
+          </div>
+        </div>
+        ${renderTray(ful, '<button class="tbtn">📦</button><button class="tbtn">⚙️</button>', stText, "🎒 7/32 (25)", "50g 00s")}
+        ${isPad ? `<div class="prompt-bar">${padG("A")} Pick Up &nbsp; ${padG("X")} Use &nbsp; ${padG("Y")} Menu &nbsp; ${padG("B")} Close</div>` : ""}
+      </div>`;
+  } else if (sc === "padbank") {
+    const bankSlots = [];
+    for (const it of state.items) {
+      if (it.altBank > 0) {
+        const req = getReq(it.id);
+        const need = req && !it.soulbound ? Math.min(it.altBank, Math.max(0, req.qty - it.altBag)) : 0;
+        bankSlots.push(`
+          <div class="slot q${it.q}" title="${it.name}${need > 0 ? " — Need " + need + " from Bank" : ""}">
+            ${need > 0 ? '<div class="req-pin-live">✉</div>' : ""}
+            <span>${it.icon}</span>
+            ${it.altBank > 1 ? `<span class="cnt">${it.altBank}</span>` : ""}
+          </div>`);
+      }
+    }
+    while (bankSlots.length < 28) bankSlots.push('<div class="slot empty"></div>');
+    const reqToolBtn = ful.bankTypes > 0
+      ? `<button class="tbtn cyan" onclick="doWithdrawRequested()" title="${t("withdrawReq", { n: ful.bankTypes })}">✉ ${ful.bankTypes}</button>`
+      : "";
+    html = `
+      <div class="wow-win ${isPad ? "pad-focus" : ""}">
+        <div class="portrait">📦</div>
+        <div class="win-header">${t("pbkTitleVault")}<div class="close-x">×</div></div>
+        <div class="side-tabs">
+          ${isPad ? padG("LB") : ""}
+          <div class="stab active">📦</div><div class="stab">⇄</div><div class="stab">👥</div><div class="stab">⚙️</div>
+          ${isPad ? padG("RB") : ""}
+        </div>
+        <div class="win-toolbar">
+          <input class="search-in" placeholder="${t("searchBankPh")}" />
+          <button class="tbtn active">📦</button><button class="tbtn">⚔️</button><button class="tbtn">🌿</button>
+          <button class="tbtn">↓ 2</button><button class="tbtn">🌿 3</button>
+          <button class="tbtn green">↑ 4</button>
+          ${reqToolBtn}
+          <button class="tbtn">✨</button><button class="tbtn">≡</button>
+        </div>
+        <div class="win-body">
+          <div class="parch">
+            <div class="item-grid">${bankSlots.join("")}</div>
+            ${ful.bankTypes > 0 ? `
+              <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:#0e2433;border:1px solid var(--cyan);border-radius:4px;">
+                <span style="color:var(--cyan);font-weight:700;">✉ ${t("withdrawReq", { n: ful.bankTypes })} (${ful.bankUnits} units)</span>
+                <button class="wow-btn cyan" onclick="doWithdrawRequested()">${t("withdrawReq", { n: ful.bankTypes })}</button>
+              </div>` : `<div style="margin-top:auto;padding:6px 8px;background:#1a130b;border:1px solid #5c4627;border-radius:3px;color:var(--green);font-weight:600;">✓ ${t("bankAllInBags")}</div>`}
+          </div>
+        </div>
+        ${renderTray(ful, '<button class="tbtn">🎒</button><button class="tbtn">⚙️</button>', "R-Click Withdraw · Mid-Click Menu", "● 📦 4/28 (24)", "🎒 25 · 50g")}
+        ${isPad ? `<div class="prompt-bar">${padG("A")} Move &nbsp; ${padG("X")} Withdraw &nbsp; ${padG("Y")} Menu &nbsp; ${padG("B")} Close</div>` : ""}
+      </div>`;
+  } else if (sc === "padmail-inbox") {
+    const pillHtml = ful.bagTypes > 0
+      ? `<button class="inbox-req-pill" onclick="doSendRequested()">✉ ${t("sendInboxPill", { p: "John Rogue", n: ful.bagTypes })}</button>`
+      : "";
+    html = `
+      <div class="wow-win ${isPad ? "pad-focus" : ""}">
+        <div class="portrait">✉️</div>
+        <div class="win-header">${t("pmTitleInbox")}<div class="close-x">×</div></div>
+        <div class="side-tabs">
+          ${isPad ? padG("LB") : ""}
+          <div class="stab active">📥</div><div class="stab" onclick="setScene('padmail-send')">📤</div><div class="stab">👥</div><div class="stab">🔎</div><div class="stab">⚙️</div>
+          ${isPad ? padG("RB") : ""}
+        </div>
+        <div class="win-body">
+          <div class="parch">
+            <div class="sec-head">
+              <span class="lbl">${t("secIncoming")}</span>
+              <div class="rule"></div>
+              ${pillHtml}
+            </div>
+            <div style="height:20px;background:#1a130b;border:1px solid #755b33;border-radius:3px;display:flex;align-items:center;justify-content:center;color:var(--cream);font-size:10.5px;margin-bottom:6px;">
+              ✉️ 2 / 2 &nbsp;•&nbsp; 🪙 12g 40s &nbsp;•&nbsp; 🎒 1 item(s)
+            </div>
+            <div class="row-card"><div class="slot q1" style="width:30px;height:30px;font-size:15px;">🪙</div><div class="meta"><div class="t">Auction House</div><div class="s">Auction successful: Copper Bar (20)</div></div><div class="r" style="color:var(--gold)">12g 40s</div></div>
+            <div class="row-card"><div class="slot q2" style="width:30px;height:30px;font-size:15px;">📜</div><div class="meta"><div class="t">John Rogue</div><div class="s">Thanks for the ore!</div></div><div class="r" style="color:var(--green)">29d</div></div>
+          </div>
+        </div>
+        <div class="quick-collect">
+          <div class="qc-pill green"><b>Take All</b><span>2</span></div>
+          <div class="qc-pill gold"><b>Money</b><span>12g 40s</span></div>
+          <div class="qc-pill"><b>Expiring</b><span>0</span></div>
+          <div class="qc-pill"><b>AH</b><span>1</span></div>
+          <div class="qc-pill"><b>Clean</b><span>0</span></div>
+        </div>
+        ${renderTray(ful, '<button class="tbtn">🎒</button><button class="tbtn">⚙️</button>', "Click Read · R-Click Quick Take", "✉️ 2/2 · 12g 40s", "🎒 25")}
+        ${isPad ? `<div class="prompt-bar">${padG("A")} Read &nbsp; ${padG("X")} Take All &nbsp; ${padG("Y")} Money &nbsp; ${padG("LB")}/${padG("RB")} Tab &nbsp; ${padG("B")} Close</div>` : ""}
+      </div>`;
+  } else {
+    // padmail-send
+    const attCells = [];
+    for (let i = 0; i < 12; i++) {
+      const a = state.sendAtts[i];
+      attCells.push(a
+        ? `<div class="slot q${a.q}" style="width:44px;height:44px;"><span>${a.icon}</span>${a.qty > 1 ? `<span class="cnt">${a.qty}</span>` : ""}</div>`
+        : `<div class="slot empty" style="width:44px;height:44px;"></div>`);
+    }
+    let reqBtnClass = "empty", reqBtnLabel = t("sendReqEmpty"), reqAction = "openManager('others')";
+    if (ful.bagTypes > 0) {
+      reqBtnClass = "";
+      reqBtnLabel = t("sendReqReady", { p: "John Rogue", n: ful.bagTypes });
+      reqAction = "doSendRequested()";
+    } else if (ful.bankTypes > 0) {
+      reqBtnClass = "bank";
+      reqBtnLabel = t("sendReqBank", { n: ful.bankTypes });
+      reqAction = "setScene('padbank')";
+    }
+    html = `
+      <div class="wow-win ${isPad ? "pad-focus" : ""}">
+        <div class="portrait">✉️</div>
+        <div class="win-header">${t("pmTitleSend")}<div class="close-x">×</div></div>
+        <div class="side-tabs">
+          ${isPad ? padG("LB") : ""}
+          <div class="stab" onclick="setScene('padmail-inbox')">📥</div><div class="stab active">📤</div><div class="stab">👥</div><div class="stab">🔎</div><div class="stab">⚙️</div>
+          ${isPad ? padG("RB") : ""}
+        </div>
+        <div class="win-body">
+          <div class="parch">
+            <div class="form-row"><label>${t("toLbl")}</label><input value="${state.sendTo}" readonly /></div>
+            <div class="form-row"><label>${t("subjLbl")}</label><input value="${state.sendSubj}" readonly /></div>
+            <div style="height:60px;background:#18110b;border:1px solid #5e4727;border-radius:3px;margin-bottom:8px;padding:6px;color:var(--muted);font-size:11px;">(Message body)</div>
+            <div class="sec-head"><span class="lbl">${t("secAtt")}</span><div class="rule"></div></div>
+            <div class="att-grid">${attCells.join("")}</div>
+            <div class="send-foot">
+              <span style="color:var(--gold);font-weight:700;">Send Gold: 0c</span>
+              <button class="wow-btn dark" style="margin-left:auto;">${t("modeGold")}</button>
+              <button class="wow-btn">${isPad ? padG("X") : ""} ${t("sendSubmit")}</button>
+            </div>
+          </div>
+          <div class="parch right-pane">
+            <div class="sec-head"><span class="lbl">${t("secQA")}</span><div class="rule"></div></div>
+            <div class="qa-row">
+              <div class="qa-btn">🔐</div><div class="qa-btn">🌿</div><div class="qa-btn">🛡️</div><div class="qa-btn">🧪</div>
+              <div class="qa-btn" style="margin-left:auto;">✕</div>
+            </div>
+            <div class="sec-head"><span class="lbl">${t("secProf")}</span><div class="rule"></div></div>
+            <div class="prof-grid">
+              <div class="prof-tile">⚗️</div><div class="prof-tile">⚒️</div><div class="prof-tile">✨</div><div class="prof-tile">⚙️</div><div class="prof-tile">🧥</div>
+              <div class="prof-tile">🧵</div><div class="prof-tile">🍖</div><div class="prof-tile">💎</div><div class="prof-tile">📜</div>
+            </div>
+            <div class="prof-banner"><b>${t("profHead")}</b>${t("profSub")}</div>
+
+            <button class="send-req-btn ${reqBtnClass}" onclick="${reqAction}">
+              <span>✉️</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${reqBtnLabel}</span>
+            </button>
+
+            <div class="gold-block">
+              <div class="sec-head"><span class="lbl">${t("secGold")}</span><div class="rule"></div></div>
+              <div class="coin-inputs"><input class="coin-in" value="0g" readonly /><input class="coin-in" value="0s" readonly /><input class="coin-in" value="0c" readonly /></div>
+              <div class="gold-btns">
+                <button class="wow-btn" style="flex:1">+1g</button><button class="wow-btn" style="flex:1">+10g</button><button class="wow-btn" style="flex:1">+100g</button><button class="wow-btn dark" style="flex:1">0</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        ${renderTray(ful, '<button class="tbtn">🎒</button><button class="tbtn">⚙️</button>', ful.bagTypes > 0 ? "Click Send Requested -> auto-fills & sends!" : "Ready", "🎒 " + state.sendAtts.length + "/12 · 30c", "🎒 25")}
+        ${isPad ? `<div class="prompt-bar">${padG("A")} Focus &nbsp; ${padG("X")} Send &nbsp; ${padG("Y")} Alts &nbsp; ${padG("LB")}/${padG("RB")} Tab &nbsp; ${padG("B")} Close</div>` : ""}
+      </div>`;
+  }
+  document.getElementById("winMount").innerHTML = html;
+}
+
+function renderPopup() {
+  const p = state.popup;
+  const isPad = state.input === "pad";
+  let html = "";
+
+  if (p.mode === "menu") {
+    const it = getItem(p.itemId) || state.items[0];
+    const avail = it.soulbound ? 0 : (it.altBag + it.altBank);
+    const ex = getReq(it.id);
+    const btns = [];
+    if (avail > 0) {
+      if (ex) {
+        btns.push(`<button class="pop-btn cyan" onclick="openQty(${it.id})">${t("reqEdit", { n: ex.qty })}</button>`);
+        btns.push(`<button class="pop-btn red" onclick="removeRequest(${it.id})">${t("reqCancel")}</button>`);
+      } else if (avail === 1 && it.stack === 1) {
+        btns.push(`<button class="pop-btn green" onclick="saveRequest(${it.id}, 1)">${t("reqOne", { p: "John Rogue" })}</button>`);
+      } else {
+        btns.push(`<button class="pop-btn cyan" onclick="openQty(${it.id})">${t("reqFor", { p: "John Rogue" })}</button>`);
+        btns.push(`<button class="pop-btn green" onclick="saveRequest(${it.id}, ${avail})">${t("reqAll", { n: avail })}</button>`);
+      }
+    } else {
+      btns.push(`<button class="pop-btn disabled">${t("soulbound")}</button>`);
+    }
+    btns.push(`<button class="pop-btn">${t("linkChat")}</button>`);
+    if (state.requests.length > 0) {
+      btns.push(`<button class="pop-btn" style="color:var(--gold)" onclick="openManager()">${t("manageAll", { n: state.requests.length })}</button>`);
+    }
+    html = `
+      <div class="wow-popup">
+        <div class="pop-head">
+          <div class="slot q${it.q}" style="width:34px;height:34px;font-size:18px;cursor:default;">${it.icon}</div>
+          <div>
+            <div class="pop-title">${it.name}</div>
+            <div class="pop-meta">${avail > 0 ? t("onAlts", { n: avail }) : t("soulbound")}${ex ? ` · <span style="color:var(--cyan)">x${ex.qty}</span>` : ""}</div>
+          </div>
+        </div>
+        ${btns.join("")}
+        <div class="hint-note">${isPad ? `${padG("A")} Choose &nbsp; ${padG("B")} Close` : "Click an action"}</div>
+      </div>`;
+  } else if (p.mode === "qty") {
+    const it = getItem(p.itemId) || state.items[0];
+    const avail = Math.max(1, it.altBag + it.altBank);
+    const half = Math.max(1, Math.floor(avail / 2));
+    const ex = getReq(it.id);
+    html = `
+      <div class="wow-popup">
+        <div class="pop-head">
+          <div class="slot q${it.q}" style="width:34px;height:34px;font-size:18px;cursor:default;">${it.icon}</div>
+          <div>
+            <div class="pop-title">${it.name}</div>
+            <div class="pop-meta">${t("onAlts", { n: avail })} (Alt One: ${it.altBag} bags, ${it.altBank} bank)</div>
+          </div>
+        </div>
+        <div class="step-row">
+          <button onclick="setQty(${p.qty - 10})">-10</button>
+          <button onclick="setQty(${p.qty - 1})">-1</button>
+          <input value="${p.qty}" onchange="setQty(this.value)" />
+          <button onclick="setQty(${p.qty + 1})">+1</button>
+          <button onclick="setQty(${p.qty + 10})">+10</button>
+        </div>
+        <div class="preset-row">
+          <button onclick="setQty(1)">1</button>
+          <button onclick="setQty(5)">5</button>
+          <button onclick="setQty(10)">10</button>
+          <button onclick="setQty(20)">20</button>
+          <button onclick="setQty(${half})">${t("half")}</button>
+          <button onclick="setQty(${avail})">${t("all")}</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="wow-btn green" style="flex:1.5;height:28px;" onclick="saveRequest(${it.id}, ${p.qty})">${t("confirmQty", { n: p.qty })}</button>
+          ${ex
+            ? `<button class="wow-btn" style="flex:1;height:28px;" onclick="removeRequest(${it.id});openManager('mine')">${t("remove")}</button>`
+            : `<button class="wow-btn dark" style="flex:1;height:28px;" onclick="openMenu(${it.id})">${t("cancel")}</button>`}
+        </div>
+        <div class="hint-note">${isPad ? `${padG("A")} Confirm &nbsp; ${padG("B")} Cancel` : "Enter Confirm · Wheel ±1 · Esc Cancel"}</div>
+      </div>`;
+  } else {
+    const isMine = p.mgrTab === "mine";
+    const rows = state.requests.map(r => {
+      const it = getItem(r.itemId);
+      if (!it) return "";
+      const sub = isMine
+        ? `Alt One (${it.altBag} bags, ${it.altBank} bank)`
+        : `For <span style="color:#fff569">${r.requester}</span> · <span style="color:#5ceb6b">${it.altBag} Bags</span>, <span style="color:#60b8ff">${it.altBank} Bank</span>`;
+      return `
+        <div class="row-card" onclick="${isMine ? `openQty(${it.id})` : ""}">
+          <div class="slot q${it.q}" style="width:28px;height:28px;font-size:14px;">${it.icon}</div>
+          <div class="meta"><div class="t">${it.name}</div><div class="s">${sub}</div></div>
+          <div class="r" style="color:var(--gold)">x${r.qty}</div>
+          <button class="del-x" onclick="event.stopPropagation();removeRequest(${it.id})">×</button>
+        </div>`;
+    }).join("") || `<div style="color:var(--muted);padding:14px 4px;text-align:center;">${t("emptyList")}</div>`;
+    html = `
+      <div class="wow-popup">
+        <div style="font-weight:800;color:var(--gold);margin-bottom:8px;font-size:12.5px;">${t("mgrTitle")}</div>
+        <div class="mgr-tabs">
+          <button class="wow-btn ${isMine ? "" : "dark"}" onclick="openManager('mine')">${t("tabMine", { n: state.requests.length })}</button>
+          <button class="wow-btn ${!isMine ? "" : "dark"}" onclick="openManager('others')">${t("tabOthers", { n: state.requests.length })}</button>
+        </div>
+        ${rows}
+        <div class="hint-note">${isPad ? `${padG("A")} Edit &nbsp; ${padG("Y")} Remove &nbsp; ${padG("B")} Close` : "Click to edit · × to remove"}</div>
+      </div>`;
+  }
+  document.getElementById("popupMount").innerHTML = html;
+}
+
+function render() {
+  document.getElementById("topTitle").textContent = t("topTitle");
+  document.getElementById("topSub").textContent = t("topSub");
+  document.getElementById("btnResetDemo").textContent = t("resetDemo");
+  document.getElementById("chatHdr").textContent = t("chatHdr");
+  document.getElementById("btnMkb").classList.toggle("active", state.input === "mkb");
+  document.getElementById("btnPad").classList.toggle("active", state.input === "pad");
+  document.getElementById("btnEn").classList.toggle("active", state.lang === "en");
+  document.getElementById("btnPl").classList.toggle("active", state.lang === "pl");
+  document.querySelectorAll(".scenes-nav button").forEach(b => b.classList.toggle("active", b.dataset.scene === state.scene));
+  renderWindow();
+  renderPopup();
+  document.getElementById("chatLog").innerHTML = state.logs.map(l => {
+    const col = l.kind === "ok" ? "#6ef282" : (l.kind === "warn" ? "#ffad2e" : (l.kind === "info" ? "#ffd24d" : "#5ce1ff"));
+    return `<div class="chat-line" style="color:${col}">${l.text}</div>`;
+  }).join("");
+}
+
+initState();
+render();
+</script>
+</body>
+</html>

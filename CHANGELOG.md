@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.34
+
+- **Cross-Alt Item Requests (shared with PadBank & PadMail)**:
+  - Right-click (or press `[X]` on gamepad) any item in **Alts & Currencies** or **Global Search** to request it for your current character — including choosing an exact stack amount (`1`, `5`, `10`, `20`, `Half`, `All`, or custom input).
+  - Manage all active requests in the **Requests** popup (*My Requests* / *For Alts*), open cleanly under the mouse cursor without blocking the on-screen keyboard.
+  - Requested items now show pulsing indicators and tooltips across live bags, Alts, and Global Search, plus a one-time login reminder in chat when the character you log into holds items requested by another alt.
+  - Junk selling protects unbound grey items requested by alts (and any grey items requested by the current character), while properly distinguishing random-suffix gear (*of the Owl* vs *of the Whale*) and caged battle pets.
+- **Lightweight UI Animations (`Off / Subtle / Full`)**:
+  - Added a new **UI Animations** setting in Settings (defaults to **Subtle**, zero idle CPU, combat-taint safe): smooth tab/panel reveals, soft slot hover fades, gliding gamepad selection cursor, loot arrival highlights, smooth sort/restack progress bar with completion sweep, gentle request badge pulse, animated popups, gliding category bar underline, and smooth grid scrolling.
+- **Gamepad, Interop & Performance Fixes**:
+  - Fixed gamepad `[B]` escape inside the request quantity box, `[A]` focus preservation after button transitions, Baganator auto-open/preallocation guard, combat ghost-slot badge cleanup, live scale/theme/language sync, and expanded UTF-8 search folding.
+
 ## 0.1.33
 
 - **Usable Gear & Level Filters in *Alts & Currencies* and *Global Search***:

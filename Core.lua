@@ -4,7 +4,7 @@ local ADDON, ns = ...
 ns.ADDON = ADDON
 ns.VERSION = (type(C_AddOns) == "table" and type(C_AddOns.GetAddOnMetadata) == "function" and C_AddOns.GetAddOnMetadata(ADDON, "Version"))
   or (type(GetAddOnMetadata) == "function" and GetAddOnMetadata(ADDON, "Version"))
-  or "0.1.33"
+  or "0.1.34"
 
 local DEFAULTS = {
   enabled = true,
@@ -44,12 +44,14 @@ local DEFAULTS = {
   fadeWhenMoving = true,    -- fade entire PadBag window while moving
   fadeWhenMovingPct = 30,   -- 5..85 (% transparency added while moving)
   dontFadeItemIcons = true, -- keep item icons at 100% opacity while window fades during movement
+  uiAnimations = "subtle",  -- "off" | "subtle" | "full"
 
   -- Persistent state (preserved on ResetDefaults)
   window = nil,
   panelPos = nil,
   collapsedGroups = {},     -- [groupKey] = true
   chars = {},               -- [realmKey][charName] = { class, money, used, total, free, lastSeen, items = { ... } }
+  itemRequests = { rev = 0, updatedAt = 0, realms = {} },
 }
 
 ns.DEFAULTS = DEFAULTS
@@ -63,6 +65,7 @@ local function copyTable(src)
 end
 
 local function ensureDB()
+  if ns.db and ns.db == PadBagDB then return end
   if type(PadBagDB) ~= "table" then PadBagDB = {} end
   for k, v in pairs(DEFAULTS) do
     if PadBagDB[k] == nil then
@@ -72,6 +75,14 @@ local function ensureDB()
   if type(PadBagDB.chars) ~= "table" then PadBagDB.chars = {} end
   if type(PadBagDB.collapsedGroups) ~= "table" then PadBagDB.collapsedGroups = {} end
   ns.db = PadBagDB
+  if ns.Requests and ns.Requests.Register then
+    ns.Requests:Register(PadBagDB, function()
+      if ns.Panel then
+        if ns.Panel.reqUI and ns.Panel.reqUI.OnExternalChange then ns.Panel.reqUI:OnExternalChange() end
+        if ns.Panel.frame and ns.Panel.frame:IsShown() then ns.Panel:RequestRefresh() end
+      end
+    end)
+  end
 end
 
 function ns.Print(msg)
@@ -138,17 +149,19 @@ function ns.SaveCurrentCharacterSnapshot()
       local info = ns.Compat.GetBagItemInfo(bag, slot)
       if info and info.itemID then
         usedSlots = usedSlots + 1
-        local itemName = ns.Compat.GetItemInfo(info.link or info.itemID)
+        local itemName, _, _, _, _, _, _, _, _, _, _, _, _, bindType = ns.Compat.GetItemInfo(info.link or info.itemID)
         if itemName == nil then
           ns._uncachedSnapItems[info.itemID] = true
         end
+        local bindState = ns.Compat.GetBagItemBindState and ns.Compat.GetBagItemBindState(bag, slot, info.isBound, bindType, info.link) or nil
+        local isSoulbound = (bindState == "soulbound") or (bindState == nil and info.isBound == true and bindType ~= 7 and bindType ~= 8 and bindType ~= 9)
         items[#items + 1] = {
           id = info.itemID,
           link = info.link,
           icon = info.icon,
           count = info.count,
           quality = info.quality,
-          isBound = info.isBound == true,
+          isBound = isSoulbound,
           name = (type(itemName) == "string" and itemName ~= "" and itemName)
             or (type(info.link) == "string" and info.link:match("%[(.-)%]"))
             or ("Item #" .. tostring(info.itemID)),
@@ -165,6 +178,7 @@ function ns.SaveCurrentCharacterSnapshot()
   ns._bagDirty = false
   ns._snapQueued = false
   ns._cacheRev = (ns._cacheRev or 0) + 1
+  if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
   ns.db.chars[key][name] = {
     class = classToken,
     money = (type(GetMoney) == "function" and GetMoney()) or 0,
@@ -245,6 +259,9 @@ end
 
 function ns.Set(key, value)
   if not ns.db then return end
+  if key == "uiAnimations" and value ~= "off" and value ~= "subtle" and value ~= "full" then
+    value = "subtle"
+  end
   ns.db[key] = value
   if key == "language" then
     ns.UpdateLanguage()
@@ -254,6 +271,16 @@ function ns.Set(key, value)
     ns.UpdateInputHints()
   elseif key == "fontScale" then
     if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  elseif key == "uiAnimations" then
+    if ns.Anim then
+      ns.Anim:StopAll("moveFade")
+      ns.Anim:SyncLoops()
+    end
+    if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.Refresh then
+      ns.Panel:Refresh()
+    end
+    if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
+    return
   elseif key == "fadeWhenMoving" or key == "fadeWhenMovingPct" or key == "dontFadeItemIcons" then
     if ns.Panel and ns.Panel.UpdateMoveFade then ns.Panel:UpdateMoveFade(false) end
     if ns.Settings and ns.Settings.Refresh then ns.Settings:Refresh() end
@@ -291,14 +318,20 @@ end
 function ns.ResetDefaults()
   if not ns.db then return end
   local keepChars = ns.db.chars
+  local keepRequests = ns.db.itemRequests
   for k, v in pairs(DEFAULTS) do
-    if k ~= "chars" then
+    if k ~= "chars" and k ~= "itemRequests" then
       ns.db[k] = type(v) == "table" and copyTable(v) or v
     end
   end
   ns.db.chars = keepChars
+  ns.db.itemRequests = keepRequests
   ns.UpdateLanguage()
   if ns.Fonts and ns.Fonts.Update then ns.Fonts:Update() end
+  if ns.Anim then
+    ns.Anim:StopAll("moveFade")
+    ns.Anim:SyncLoops()
+  end
   if ns.Compat and ns.Compat.ApplyTheme then ns.Compat.ApplyTheme() end
   if ns.Settings and ns.Settings.Relocalize then ns.Settings:Relocalize() end
   if ns.Panel and ns.Panel.Relocalize then ns.Panel:Relocalize() end
@@ -399,10 +432,11 @@ local function afterContextClose()
 end
 
 local function handleContextShow(kind)
+  local baganatorLoaded = (type(_G.Baganator) == "table")
   if kind == "merchant" then
     ns.merchantOpen = true
     if ns.db and ns.db.enabled then
-      if ns.db.autoOpenMerchant and ns.Panel and ns.Panel.OpenAuto then
+      if not baganatorLoaded and ns.db.autoOpenMerchant and ns.Panel and ns.Panel.OpenAuto then
         ns.Panel:OpenAuto("merchant")
       end
       if ns.db.autoSellJunk and ns.Engine and ns.Engine.SellJunk then
@@ -417,23 +451,23 @@ local function handleContextShow(kind)
     ns.bankOpen = true
     -- When PadBank is loaded & enabled, let PadBank coordinate bank bag opening cleanly without racing or stealing focus.
     local padBankManaged = type(_G.PadBankAPI) == "table" and type(_G.PadBankAPI.IsEnabled) == "function" and _G.PadBankAPI.IsEnabled()
-    if ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto and not padBankManaged then
+    if not baganatorLoaded and ns.db and ns.db.enabled and ns.db.autoOpenBank and ns.Panel and ns.Panel.OpenAuto and not padBankManaged then
       ns.Panel:OpenAuto("bank")
     end
   elseif kind == "mail" then
     ns.mailOpen = true
     local padMailManaged = type(_G.PadMailAPI) == "table" and type(_G.PadMailAPI.IsEnabled) == "function" and _G.PadMailAPI.IsEnabled()
-    if ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto and not padMailManaged then
+    if not baganatorLoaded and ns.db and ns.db.enabled and ns.db.autoOpenMail and ns.Panel and ns.Panel.OpenAuto and not padMailManaged then
       ns.Panel:OpenAuto("mail")
     end
   elseif kind == "trade" then
     ns.tradeOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenTrade and ns.Panel and ns.Panel.OpenAuto then
+    if not baganatorLoaded and ns.db and ns.db.enabled and ns.db.autoOpenTrade and ns.Panel and ns.Panel.OpenAuto then
       ns.Panel:OpenAuto("trade")
     end
   elseif kind == "ah" then
     ns.ahOpen = true
-    if ns.db and ns.db.enabled and ns.db.autoOpenAH and ns.Panel and ns.Panel.OpenAuto then
+    if not baganatorLoaded and ns.db and ns.db.enabled and ns.db.autoOpenAH and ns.Panel and ns.Panel.OpenAuto then
       ns.Panel:OpenAuto("ah")
     end
   end
@@ -514,7 +548,10 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
       end
       debouncedSnapshot()
     end
-    if ns.Panel and ns.Panel.InstallBagHooks then
+    if event == "PLAYER_ENTERING_WORLD" and ns.Requests and ns.Requests.ScheduleLoginNotice then
+      ns.Requests:ScheduleLoginNotice()
+    end
+    if type(_G.Baganator) ~= "table" and ns.Panel and ns.Panel.InstallBagHooks then
       ns.Panel:InstallBagHooks()
       if ns.db and ns.db.enabled and ns.db.replaceBlizzard ~= false and not ns.Panel.showingBlizzard then
         ns.Panel:SuppressBlizzardBags(true)
@@ -522,7 +559,8 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
     -- Preallocate PadBag's frame & live ContainerFrameItemButtonTemplate slots out of combat
     -- so opening bags for the very first time during combat never causes creation taint.
-    if not ns.Compat.InCombat() and ns.Panel and ns.Panel.Create and not ns.Panel.frame then
+    -- Skip preallocation while Baganator is loaded (manual /pbag creates on demand).
+    if type(_G.Baganator) ~= "table" and not ns.Compat.InCombat() and ns.Panel and ns.Panel.Create and not ns.Panel.frame then
       ns.Panel:Create()
       if ns.Panel.Refresh then ns.Panel:Refresh() end
     end
@@ -557,6 +595,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
 
   if event == "BAG_UPDATE_DELAYED" then
     if ns.Compat and ns.Compat.InvalidateBindCache then ns.Compat.InvalidateBindCache() end
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     debouncedSnapshot()
     if ns.Engine and ns.Engine.OnBagUpdate then ns.Engine:OnBagUpdate() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() then
@@ -566,6 +605,7 @@ events:SetScript("OnEvent", function(_, event, arg1, arg2)
   end
 
   if event == "ITEM_LOCK_CHANGED" then
+    if ns.Requests and ns.Requests.InvalidateCache then ns.Requests:InvalidateCache() end
     if ns.Engine and ns.Engine.OnLockChanged then ns.Engine:OnLockChanged() end
     if ns.Panel and ns.Panel.frame and ns.Panel.frame:IsShown() and ns.Panel.activeTab == "bags" then
       if ns.Panel.RefreshSlotLock then

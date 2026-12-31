@@ -96,6 +96,17 @@ function Engine:IsJunkSellable(rec)
   if ns.Compat and type(ns.Compat.IsProtectedUpgrade) == "function" and ns.Compat.IsProtectedUpgrade(rec) then
     return false
   end
+  if ns.Requests and type(ns.Requests.GetItemSummary) == "function" then
+    local sum = ns.Requests:GetItemSummary(rec.itemID, rec.name, rec.link)
+    if sum then
+      if (sum.myQty or 0) > 0 then return false end
+      if (sum.othersQty or 0) > 0 then
+        local bind = ns.Compat and ns.Compat.GetBagItemBindState
+          and ns.Compat.GetBagItemBindState(rec.bag, rec.slot, rec.isBound, rec.bindType, rec.link)
+        if bind ~= "soulbound" then return false end
+      end
+    end
+  end
   local db = ns.db
   if db then
     if db.junkExcludeEquippable ~= false then
@@ -340,6 +351,12 @@ function Engine:Finish(reason, customSummary)
     self.statusText = summary
     if ns.db and ns.db.printSummary then ns.Print(summary) end
     ns.Compat.PlaySound(mode == "selljunk" and self.soldCount > 0 and "coin" or "done")
+  end
+
+  if reason == "done" and ns.Panel and ns.Panel.OnEngineFinish then
+    if mode == "sort" or (mode == "combine" and (self.stepsDone or 0) > 0) or (mode == "selljunk" and (self.soldCount or 0) > 0) then
+      ns.Panel:OnEngineFinish(mode)
+    end
   end
 
   if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
@@ -640,6 +657,9 @@ function Engine:Step()
     ns.Compat.PickupBagItem(sBag, sSlot)
     ns.Compat.PickupBagItem(dBag, dSlot)
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    if ns.Panel and ns.Panel.OnEngineSlotTouch then
+      ns.Panel:OnEngineSlotTouch(dBag, dSlot, "combine")
+    end
     self.stepsDone = (self.stepsDone or 0) + 1
     self.statusText = self.mode == "combine" and ns.L("statusCombining", self.stepsDone) or ns.L("statusSorting", self.stepsDone)
     if ns.Panel and ns.Panel.UpdateTrayText then ns.Panel:UpdateTrayText() end
@@ -662,6 +682,9 @@ function Engine:Step()
     ns.Compat.PickupBagItem(aBag, aSlot)
     ns.Compat.PickupBagItem(bBag, bSlot)
     if type(ClearCursor) == "function" then pcall(ClearCursor) end
+    if ns.Panel and ns.Panel.OnEngineSlotTouch then
+      ns.Panel:OnEngineSlotTouch(bBag, bSlot, "sort")
+    end
     self.stepsDone = (self.stepsDone or 0) + 1
     self.stepsTotal = math.max(self.stepsTotal, self.stepsDone + 4)
     self.statusText = ns.L("statusSorting", self.stepsDone)
@@ -707,6 +730,7 @@ function Engine:StartSort()
     self.statusText = self.lastSummary
     if ns.db and ns.db.printSummary then ns.Print(self.lastSummary) end
     ns.Compat.PlaySound("done")
+    if ns.Panel and ns.Panel.OnEngineFinish then ns.Panel:OnEngineFinish("sort") end
     if ns.Panel and ns.Panel.RequestRefresh then ns.Panel:RequestRefresh() end
     return true
   end

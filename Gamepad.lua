@@ -153,7 +153,8 @@ local function focusedPadBagEditBox()
   local focus = GetCurrentKeyBoardFocus()
   if not focus then return nil end
   local target = Gamepad:ActiveTarget()
-  if target and isDescendantOf(focus, target) then
+  if target and (isDescendantOf(focus, target)
+      or (type(target.pbPopup) == "table" and isDescendantOf(focus, target.pbPopup))) then
     return focus
   end
   return nil
@@ -280,7 +281,7 @@ function Gamepad:EnsureCatcher()
           if key == "PAD2" then
             if type(editFocus.ClearFocus) == "function" then pcall(editFocus.ClearFocus, editFocus) end
             Gamepad.escapedEditAt = GetTime()
-            Gamepad:SyncBridge()
+            Gamepad:SyncBridge(true)
             handled = true
           end
         elseif not shouldYieldPad() and HANDLED_KEYS[key] then
@@ -551,12 +552,12 @@ function Gamepad:HookOnScreenKeyboard()
   local kb = _G.ClassicConsoleGamepadUIKeyboard
   if type(kb) == "table" and type(kb.HookScript) == "function" then
     self.kbHooked = true
-    kb:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+    kb:HookScript("OnShow", function() Gamepad:SyncBridge(true) end)
     kb:HookScript("OnHide", function()
       if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-        C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+        C_Timer.After(0.05, function() Gamepad:SyncBridge(true) end)
       else
-        Gamepad:SyncBridge()
+        Gamepad:SyncBridge(true)
       end
     end)
   end
@@ -564,43 +565,61 @@ end
 
 function Gamepad:HookBlockingOverlays()
   self.hookedOverlays = self.hookedOverlays or {}
+  local allHooked = true
   for _, name in ipairs(BLOCKING_OVERLAYS) do
     if not self.hookedOverlays[name] then
       local f = _G[name]
       if type(f) == "table" and type(f.HookScript) == "function" then
         self.hookedOverlays[name] = true
-        f:HookScript("OnShow", function() Gamepad:SyncBridge() end)
+        f:HookScript("OnShow", function() Gamepad:SyncBridge(true) end)
         f:HookScript("OnHide", function()
           if type(C_Timer) == "table" and type(C_Timer.After) == "function" then
-            C_Timer.After(0.05, function() Gamepad:SyncBridge() end)
+            C_Timer.After(0.05, function() Gamepad:SyncBridge(true) end)
           else
-            Gamepad:SyncBridge()
+            Gamepad:SyncBridge(true)
           end
         end)
+      else
+        allHooked = false
       end
     end
   end
+  self._allOverlaysHooked = allHooked
 end
 
-function Gamepad:SyncPassiveDetectors()
-  local canDetect = (not ns.Compat.InCombat()) and (not ns.Compat.IsGamepadMode())
+function Gamepad:SyncPassiveDetectors(padMode)
+  local inCombat = ns.Compat.InCombat()
+  if padMode == nil then padMode = ns.Compat.IsGamepadMode() end
+  local canDetect = (not inCombat) and (not padMode)
   for frame in pairs(self.frames) do
     if type(frame) == "table" and type(frame.EnableGamePadButton) == "function" then
       local want = canDetect and isVisible(frame)
-      pcall(frame.EnableGamePadButton, frame, want)
-      if want and type(frame.SetPropagateKeyboardInput) == "function" then
-        pcall(frame.SetPropagateKeyboardInput, frame, true)
+      if frame._pbPassiveWant ~= want then
+        frame._pbPassiveWant = want
+        pcall(frame.EnableGamePadButton, frame, want)
+        if want and type(frame.SetPropagateKeyboardInput) == "function" then
+          pcall(frame.SetPropagateKeyboardInput, frame, true)
+        end
       end
     end
   end
 end
 
-function Gamepad:SyncBridge()
-  self:HookOnScreenKeyboard()
-  self:HookBlockingOverlays()
+function Gamepad:MarkBridgeDirty()
+  self._bridgeDirty = true
+end
+
+function Gamepad:SyncBridge(force)
+  if force then self._bridgeDirty = true end
+  if not self.kbHooked then self:HookOnScreenKeyboard() end
+  if not self._allOverlaysHooked then self:HookBlockingOverlays() end
   if ns.Compat.InCombat() then
-    self:SyncCatcher(false, false)
-    self:SyncPassiveDetectors()
+    if self._lastBridgeKey ~= "combat" or self._bridgeDirty then
+      self._lastBridgeKey = "combat"
+      self._bridgeDirty = false
+      self:SyncCatcher(false, false)
+      self:SyncPassiveDetectors(true)
+    end
     return
   end
   local target = self:ActiveTarget()
@@ -609,22 +628,32 @@ function Gamepad:SyncBridge()
     self:ClearSelection()
   end
   local isPad = (target ~= nil) and padMode
-  local wanted = isPad and (not shouldYieldPad())
+  local yield = isPad and shouldYieldPad() or false
+  local wanted = isPad and (not yield)
   local wantedEscapeOnly = isPad and (not wanted) and (focusedPadBagEditBox() ~= nil)
-  self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
-  self:SyncPassiveDetectors()
-  if wanted then
-    local pad = self:EnsureBridge()
-    if pad then
-      self:SyncSelectedSecureItem(self.selectedNode)
-      if not pad:IsShown() then
-        pad:Show()
-      elseif self:BindingsLost() then
-        self:QueueReclaim()
+  local stateKey = string.format("%s|%s|%s|%s",
+    tostring(target), padMode and "1" or "0",
+    wanted and "1" or "0", wantedEscapeOnly and "1" or "0")
+  if self._lastBridgeKey ~= stateKey or self._bridgeDirty then
+    self._lastBridgeKey = stateKey
+    self._bridgeDirty = false
+    self:SyncCatcher(wanted or wantedEscapeOnly, wanted)
+    self:SyncPassiveDetectors(padMode)
+    if wanted then
+      local pad = self:EnsureBridge()
+      if pad then
+        self:SyncSelectedSecureItem(self.selectedNode)
+        if not pad:IsShown() then
+          pad:Show()
+        elseif self:BindingsLost() then
+          self:QueueReclaim()
+        end
       end
+    elseif self.bridge and self.bridge:IsShown() then
+      self.bridge:Hide()
     end
-  elseif self.bridge and self.bridge:IsShown() then
-    self.bridge:Hide()
+  elseif wanted and self.bridge and self.bridge:IsShown() and self:BindingsLost() then
+    self:QueueReclaim()
   end
 end
 
@@ -753,21 +782,25 @@ local function positionMark(host, node)
   local m = ensureMark()
   local parentFrame = (type(host.pbPopup) == "table" and isVisible(host.pbPopup)) and host.pbPopup or host
   local targetRect = getHighlightTarget(node)
-  m:SetParent(parentFrame)
-  m:SetScale(1)
-  m:ClearAllPoints()
-  m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
-  m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
   local baseStrata = parentFrame:GetFrameStrata() or "MEDIUM"
   local baseLvl = math.max(targetRect:GetFrameLevel() or 1, parentFrame:GetFrameLevel() or 10) + 14
   if type(node.pbSkin) == "table" and type(node.pbSkin.GetFrameLevel) == "function" then
     baseLvl = math.max(baseLvl, (node.pbSkin:GetFrameLevel() or 1) + 8)
   end
-  m:SetFrameStrata(baseStrata)
-  m:SetFrameLevel(baseLvl)
   local showArrow = (node.pbShowArrow == true) and ((targetRect:GetWidth() or 0) >= 120)
-  m.arrow:SetShown(showArrow)
-  m:Show()
+  if ns.Anim and ns.Anim.PositionGamepadMark then
+    ns.Anim:PositionGamepadMark(m, parentFrame, targetRect, baseStrata, baseLvl, showArrow)
+  else
+    m:SetParent(parentFrame)
+    m:SetScale(1)
+    m:ClearAllPoints()
+    m:SetPoint("TOPLEFT", targetRect, "TOPLEFT", -2, 2)
+    m:SetPoint("BOTTOMRIGHT", targetRect, "BOTTOMRIGHT", 2, -2)
+    m:SetFrameStrata(baseStrata)
+    m:SetFrameLevel(baseLvl)
+    m.arrow:SetShown(showArrow)
+    m:Show()
+  end
 end
 
 local function isSelectableNode(host, node)
@@ -794,7 +827,12 @@ function Gamepad:ClearSelection()
   self.selectedNode = nil
   self.selectedHost = nil
   self:SyncSelectedSecureItem(nil)
-  if mark then mark:Hide() end
+  if mark then
+    if ns.Anim and ns.Anim.StopGamepadMark then
+      ns.Anim:StopGamepadMark(mark)
+    end
+    mark:Hide()
+  end
 end
 
 function Gamepad:SyncSelection()
@@ -816,8 +854,13 @@ function Gamepad:SyncSelection()
 end
 
 function Gamepad:SelectNode(host, node)
-  self:ClearSelection()
-  if not host or not node or not isVisible(node) then return end
+  if not host or not node or not isVisible(node) then
+    self:ClearSelection()
+    return
+  end
+  if self.selectedNode then
+    fireScript(self.selectedNode, "OnLeave")
+  end
   self.selectedHost = host
   self.selectedNode = node
   if type(host.pbOnNodeSelected) == "function" then
@@ -1016,7 +1059,7 @@ function Gamepad:Navigate(host, key)
     else
       fireScript(node, "OnClick", "LeftButton")
     end
-    if not isVisible(node) then self:ClearSelection() end
+    if self.selectedNode == node and not isVisible(node) then self:ClearSelection() end
     return true
   end
   return false
@@ -1031,7 +1074,7 @@ function Gamepad:RegisterConsolePort(frame)
 end
 
 function Gamepad:SyncFramePad()
-  self:SyncBridge()
+  self:SyncBridge(true)
 end
 
 function Gamepad:Attach(frame, handler)
@@ -1050,14 +1093,14 @@ function Gamepad:Attach(frame, handler)
   end
   frame:HookScript("OnHide", function(f)
     if self.selectedHost == f then self:ClearSelection() end
-    self:SyncBridge()
+    self:SyncBridge(true)
   end)
   frame:HookScript("OnShow", function()
-    self:SyncBridge()
+    self:SyncBridge(true)
   end)
 end
 
 function Gamepad:OnCombatChanged(inCombat)
   if inCombat then self:ClearSelection() end
-  self:SyncBridge()
+  self:SyncBridge(true)
 end

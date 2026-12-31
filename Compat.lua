@@ -22,7 +22,7 @@ function Compat.Barrier(...)
   return pcall(call, ...)
 end
 
--- Pure Lua 5.1 UTF-8 case-folding for ASCII, Cyrillic, Latin-1, and Polish.
+-- Pure Lua 5.1 UTF-8 case-folding for ASCII, Cyrillic, Latin-1, Polish, Czech, Slovak, Hungarian, Turkish, and French.
 local UTF8_LOWER_MAP = {
   ["\195\128"]="\195\160", ["\195\129"]="\195\161", ["\195\130"]="\195\162", ["\195\131"]="\195\163",
   ["\195\132"]="\195\164", ["\195\133"]="\195\165", ["\195\134"]="\195\166", ["\195\135"]="\195\167",
@@ -32,8 +32,14 @@ local UTF8_LOWER_MAP = {
   ["\195\148"]="\195\180", ["\195\149"]="\195\181", ["\195\150"]="\195\182", ["\195\152"]="\195\184",
   ["\195\153"]="\195\185", ["\195\154"]="\195\186", ["\195\155"]="\195\187", ["\195\156"]="\195\188",
   ["\195\157"]="\195\189", ["\195\158"]="\195\190",
-  ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\152"]="\196\153", ["\197\129"]="\197\130",
-  ["\197\131"]="\197\132", ["\197\154"]="\197\155", ["\197\185"]="\197\186", ["\197\187"]="\197\188",
+  ["\196\132"]="\196\133", ["\196\134"]="\196\135", ["\196\140"]="\196\141", ["\196\142"]="\196\143",
+  ["\196\152"]="\196\153", ["\196\154"]="\196\155", ["\196\158"]="\196\159", ["\196\176"]="i",
+  ["\196\185"]="\196\186", ["\196\189"]="\196\190",
+  ["\197\129"]="\197\130", ["\197\131"]="\197\132", ["\197\135"]="\197\136", ["\197\144"]="\197\145",
+  ["\197\146"]="\197\147", ["\197\148"]="\197\149", ["\197\152"]="\197\153", ["\197\154"]="\197\155",
+  ["\197\158"]="\197\159", ["\197\160"]="\197\161", ["\197\164"]="\197\165", ["\197\174"]="\197\175",
+  ["\197\176"]="\197\177", ["\197\184"]="\195\191", ["\197\185"]="\197\186", ["\197\187"]="\197\188",
+  ["\197\189"]="\197\190",
   ["\208\129"]="\209\145",
   ["\208\144"]="\208\176", ["\208\145"]="\208\177", ["\208\146"]="\208\178", ["\208\147"]="\208\179",
   ["\208\148"]="\208\180", ["\208\149"]="\208\181", ["\208\150"]="\208\182", ["\208\151"]="\208\183",
@@ -3401,8 +3407,9 @@ end
 
 local function isEntryAccessibleToPlayer(entry, meta, currentPlayer)
   if not meta then return true end
-  -- Heirlooms (quality 7) and Warbound / Bind-on-Account items (bindType 7/8/9) can always be used across alts.
-  if meta.quality == 7 or meta.bindType == 7 or meta.bindType == 8 or meta.bindType == 9 then
+  -- Heirlooms (quality 7) and permanent Bind-on-Account items (bindType 7/8) can always be used across alts.
+  -- Warbound-until-Equipped (bindType 9) is only transferable while unbound (hasUnbound ~= false).
+  if meta.quality == 7 or meta.bindType == 7 or meta.bindType == 8 then
     return true
   end
   local isBoP = (meta.bindType == 1)
@@ -3503,6 +3510,38 @@ local function getSourceRev(src, opts)
   return "none"
 end
 
+local function canonicalRealmKey(id, name, lowName, link)
+  if ns.Requests and type(ns.Requests.CanonicalItemKey) == "function" then
+    local ck = ns.Requests:CanonicalItemKey(id, name, link)
+    if type(ck) == "string" and ck ~= "" then return ck end
+  end
+  if type(link) == "string" then
+    local speciesID = link:match("|Hbattlepet:(%d+)")
+    if speciesID then return "battlepet:" .. speciesID end
+  end
+  local numID = tonumber(id)
+  if numID == 82800 then
+    return (lowName ~= "" and ("battlepet:" .. lowName)) or "82800"
+  end
+  if numID and numID > 0 then
+    if lowName ~= "" then
+      if type(link) == "string" then
+        local randProp = link:match("|Hitem:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:([^:|]*)")
+        local n = tonumber(randProp)
+        if n and n ~= 0 then
+          return tostring(numID) .. ":" .. lowName
+        end
+      end
+      local baseName = Compat.GetItemInfo(numID)
+      if type(baseName) == "string" and baseName ~= "" and Compat.LowerUTF8(baseName) ~= lowName then
+        return tostring(numID) .. ":" .. lowName
+      end
+    end
+    return tostring(numID)
+  end
+  return lowName
+end
+
 function Compat.CollectRealmItems(opts)
   opts = opts or {}
   local lowerUTF8 = Compat.LowerUTF8
@@ -3539,8 +3578,8 @@ function Compat.CollectRealmItems(opts)
           local itemSrc = it.source or src
           local cnt = tonumber(it.count) or 1
           local qual = tonumber(it.quality) or 1
+          local k = canonicalRealmKey(it.id, name, lowName, it.link)
           if unify then
-            local k = it.id or lowName
             local agg = byItem[k]
             if not agg then
               agg = {
@@ -3558,6 +3597,13 @@ function Compat.CollectRealmItems(opts)
               }
               byItem[k] = agg
               out[#out + 1] = agg
+            else
+              if not agg.link and it.link then agg.link = it.link end
+              if not agg.icon and it.icon then agg.icon = it.icon end
+              if type(agg.name) == "string" and agg.name:match("^Item #%d+$") and name ~= "" and not name:match("^Item #%d+$") then
+                agg.name = name
+                agg._low = lowName
+              end
             end
             agg.count = agg.count + cnt
             agg.sources[itemSrc] = (agg.sources[itemSrc] or 0) + cnt
@@ -3595,7 +3641,6 @@ function Compat.CollectRealmItems(opts)
               sBucket = {}
               oBucket[itemSrc] = sBucket
             end
-            local k = it.id or lowName
             local agg = sBucket[k]
             if not agg then
               agg = {
@@ -3617,6 +3662,13 @@ function Compat.CollectRealmItems(opts)
               }
               sBucket[k] = agg
               out[#out + 1] = agg
+            else
+              if not agg.link and it.link then agg.link = it.link end
+              if not agg.icon and it.icon then agg.icon = it.icon end
+              if type(agg.name) == "string" and agg.name:match("^Item #%d+$") and name ~= "" and not name:match("^Item #%d+$") then
+                agg.name = name
+                agg._low = lowName
+              end
             end
             if it.isBound ~= true then agg.hasUnbound = true end
             agg.count = agg.count + cnt
@@ -3781,5 +3833,8 @@ function Compat.AddSourceTooltipLines(tooltip, entry)
     local src = entry.source or "bag"
     local left = string.format("|cff%s%s|r · %s", hex, tostring(entry.owner), srcTag(src))
     tooltip:AddDoubleLine(left, "x" .. tostring(entry.count or 1), 1, 1, 1, 1, 0.88, 0.35)
+  end
+  if ns.Requests and ns.Requests.AddTooltipLines then
+    ns.Requests:AddTooltipLines(tooltip, entry.id, entry.name, false, entry.link)
   end
 end
